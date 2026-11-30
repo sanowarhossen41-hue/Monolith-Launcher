@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108">
+<rect width="108" height="108" fill="#000000"/>
+<rect x="40.5" y="0.0" width="13.5" height="13.5" fill="#1d3a40"/><rect x="94.5" y="0.0" width="13.5" height="13.5" fill="#1d3a40"/><rect x="27.0" y="13.5" width="13.5" height="13.5" fill="#1d3a40"/><rect x="81.0" y="13.5" width="13.5" height="13.5" fill="#1d3a40"/><rect x="13.5" y="27.0" width="13.5" height="13.5" fill="#1d3a40"/><rect x="67.5" y="27.0" width="13.5" height="13.5" fill="#1d3a40"/><rect x="0.0" y="40.5" width="13.5" height="13.5" fill="#1d3a40"/><rect x="54.0" y="40.5" width="13.5" height="13.5" fill="#1d3a40"/><rect x="40.5" y="54.0" width="13.5" height="13.5" fill="#1d3a40"/><rect x="94.5" y="54.0" width="13.5" height="13.5" fill="#1d3a40"/><rect x="27.0" y="67.5" width="13.5" height="13.5" fill="#1d3a40"/><rect x="81.0" y="67.5" width="13.5" height="13.5" fill="#1d3a40"/><rect x="13.5" y="81.0" width="13.5" height="13.5" fill="#1d3a40"/><rect x="67.5" y="81.0" width="13.5" height="13.5" fill="#1d3a40"/><rect x="0.0" y="94.5" width="13.5" height="13.5" fill="#1d3a40"/><rect x="54.0" y="94.5" width="13.5" height="13.5" fill="#1d3a40"/>
+<circle cx="64" cy="38" r="13" fill="none" stroke="#f3efe9" stroke-width="2.2"/>
+<circle cx="72" cy="44" r="6" fill="#ffffff" fill-opacity="0.6"/>
+<path d="M14,76 L26,62 L34,69 L44,52 L54,66 L62,58 L72,68 L80,61 L94,76 L94,88 L14,88 Z" fill="#f3efe9"/>
+</svg>
