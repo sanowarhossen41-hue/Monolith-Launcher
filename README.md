@@ -34,6 +34,7 @@ No feeds. No ads. No account. Just your apps, your wallpaper, and a home screen 
 - **Double-tap to lock** — double-tap any empty space on the home screen to turn the screen off. (Uses an accessibility service only to switch the screen off — it does not read your screen content.)
 - **Swipe up for the app drawer** — one gesture, every app, with a Material 3 Expressive search bar.
 - **Uninstall from the launcher** — long-press an app and remove it right there.
+- **Custom app icons** — put any icon you want on any app.
 - **Material 3 Expressive** — built on Google's latest design language, with smooth, playful motion.
 
 ## Privacy
