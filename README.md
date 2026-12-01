@@ -51,6 +51,16 @@ Get the latest APK from the [**Releases**](https://github.com/sanowarhossen41-hu
 
 **Requirements:** Android 8.0 (API 26) or newer.
 
+## Build from source
+
+Requires Android Studio (or JDK 17 + the Android SDK). Clone the repo and run:
+
+```
+./gradlew assembleRelease
+```
+
+The APK lands in `app/build/outputs/apk/release/`.
+
 ## Built with
 
 - [Kotlin](https://kotlinlang.org/) + [Jetpack Compose](https://developer.android.com/jetpack/compose)
