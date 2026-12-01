@@ -1,0 +1,15 @@
+Monolith is a home-screen launcher for Android. It replaces the stock home screen with something quieter: a Liquid Glass clock widget, a frosted glass dock, and a wallpaper-aware backdrop that blurs and adapts to the light of whatever wallpaper you choose.
+
+No feeds. No ads. No account. Just your apps, your wallpaper, and a home screen that gets out of the way.
+
+Features:
+- Liquid Glass clock widget
+- Glass dock for your favourite apps
+- Wallpaper-aware blur that adapts to brightness
+- Wallpaper picker
+- Double-tap empty space to lock the screen
+- Swipe up for the app drawer, with Material 3 Expressive search
+- Custom app icons — put any icon you want on any app
+- Uninstall apps right from the launcher
+
+Monolith does not request internet access at all. There is no analytics, no ads, and no account to sign into.
