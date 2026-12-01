@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="MonolithWindowAnimations" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/app_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/home_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/home_close_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/app_close_exit</item>
+        <item name="android:taskOpenEnterAnimation">@anim/app_open_enter</item>
+        <item name="android:taskOpenExitAnimation">@anim/home_open_exit</item>
+        <item name="android:taskCloseEnterAnimation">@anim/home_close_enter</item>
+        <item name="android:taskCloseExitAnimation">@anim/app_close_exit</item>
+        <item name="android:taskToFrontEnterAnimation">@anim/home_close_enter</item>
+        <item name="android:taskToFrontExitAnimation">@anim/app_close_exit</item>
+        <item name="android:taskToBackEnterAnimation">@anim/app_open_enter</item>
+        <item name="android:taskToBackExitAnimation">@anim/home_open_exit</item>
+    </style>
+
+    <style name="Theme.Monolith" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@style/MonolithWindowAnimations</item>
+    </style>
+</resources>
