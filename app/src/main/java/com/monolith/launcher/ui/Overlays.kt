@@ -1,0 +1,1116 @@
+package com.monolith.launcher.ui
+
+import android.content.Intent
+import android.graphics.Rect
+import android.provider.Settings
+import com.monolith.launcher.ScreenLockService
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.monolith.launcher.data.AppEntry
+import com.monolith.launcher.data.HomeItem
+import com.monolith.launcher.data.HomePage
+import com.monolith.launcher.data.LauncherSettings
+import com.monolith.launcher.data.MAX_DOCK_SLOTS
+import com.monolith.launcher.data.WallpaperStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+private fun Scrim(onDismiss: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.58f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+    )
+}
+
+@Composable
+private fun MenuRow(
+    label: String,
+    onClick: () -> Unit,
+    tone: Color = Color.White.copy(alpha = 0.9f),
+    subtitle: String? = null,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 22.dp, vertical = 14.dp),
+    ) {
+        Text(text = label, color = tone, fontSize = 14.sp)
+        if (subtitle != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(text = subtitle, color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+fun AppActionsSheet(
+    app: AppEntry,
+    iconLoader: IconLoader,
+    onHome: Boolean,
+    drawerEnabled: Boolean,
+    dockSlot: Int?,
+    fromFolder: Boolean,
+    hasCustomIcon: Boolean = false,
+    onOpen: () -> Unit,
+    onChangeIcon: () -> Unit = {},
+    onResetIcon: () -> Unit = {},
+    onAppInfo: () -> Unit,
+    onUninstall: () -> Unit,
+    onMoveToPage: () -> Unit,
+    onCreateFolder: () -> Unit,
+    onChangeShortcut: () -> Unit,
+    onClearDock: () -> Unit,
+    onSendToDock: () -> Unit,
+    onAddToHome: () -> Unit,
+    onRemoveFromHome: () -> Unit,
+    onRemoveFromFolder: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        Scrim(onDismiss)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 22.dp),
+        ) {
+            GlassSurface(Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 560.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIconView(
+                            appKey = app.key,
+                            label = app.label,
+                            size = 42.dp,
+                            iconLoader = iconLoader,
+                            onClick = onOpen,
+                            onLongClick = null,
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            text = app.label,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    MenuRow(label = "Open", onClick = onOpen)
+                    MenuRow(
+                        label = "Change icon",
+                        subtitle = if (hasCustomIcon) "Custom icon active — tap to replace from Gallery" else "Pick a custom icon from Gallery",
+                        onClick = onChangeIcon,
+                    )
+                    if (hasCustomIcon) {
+                        MenuRow(
+                            label = "Reset to default icon",
+                            onClick = onResetIcon,
+                            tone = Color(0xFFB3D4FF),
+                        )
+                    }
+                    MenuRow(label = "App info", onClick = onAppInfo)
+                    if (!fromFolder) {
+                        MenuRow(label = "Move to page...", onClick = onMoveToPage)
+                        MenuRow(label = "Create folder with app", onClick = onCreateFolder)
+                    }
+                    if (dockSlot == null) {
+                        MenuRow(label = "Send to dock", onClick = onSendToDock)
+                    } else {
+                        MenuRow(label = "Change dock shortcut", onClick = onChangeShortcut)
+                        MenuRow(
+                            label = "Remove from dock",
+                            onClick = onClearDock,
+                            tone = Color(0xFFE6B3B3),
+                        )
+                    }
+                    if (fromFolder) {
+                        MenuRow(
+                            label = "Move out of folder",
+                            onClick = onRemoveFromFolder,
+                            tone = Color(0xFFE6B3B3),
+                        )
+                    } else if (onHome && drawerEnabled) {
+                        MenuRow(
+                            label = "Remove from home",
+                            onClick = onRemoveFromHome,
+                            tone = Color(0xFFE6B3B3),
+                        )
+                    } else if (!onHome) {
+                        MenuRow(label = "Add to home", onClick = onAddToHome)
+                    }
+                    MenuRow(
+                        label = "Uninstall",
+                        onClick = onUninstall,
+                        tone = Color(0xFFE6B3B3),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FolderActionsSheet(
+    folder: HomeItem.Folder,
+    onOpen: () -> Unit,
+    onAddApps: () -> Unit,
+    onDissolve: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        Scrim(onDismiss)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 22.dp),
+        ) {
+            GlassSurface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text(
+                        text = folder.name,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+                    )
+                    MenuRow(label = "Open & Rename", onClick = onOpen)
+                    MenuRow(label = "Add apps", onClick = onAddApps)
+                    MenuRow(label = "Ungroup folder", onClick = onDissolve)
+                    MenuRow(
+                        label = "Remove folder",
+                        onClick = onRemove,
+                        tone = Color(0xFFE6B3B3),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DockSlotPickerSheet(
+    app: AppEntry,
+    dockSlots: Int,
+    dock: List<String>,
+    apps: Map<String, AppEntry>,
+    iconLoader: IconLoader,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        Scrim(onDismiss)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 22.dp),
+        ) {
+            GlassSurface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 10.dp)) {
+                    Text(
+                        text = "Send ${app.label} to",
+                        color = Color.White.copy(alpha = 0.5f),
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(start = 22.dp, top = 8.dp, bottom = 6.dp),
+                    )
+                    repeat(dockSlots) { slot ->
+                        val current = apps[dock.getOrNull(slot).orEmpty()]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { onPick(slot) },
+                                )
+                                .padding(horizontal = 22.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Dock ${slot + 1}",
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontSize = 14.sp,
+                                modifier = Modifier.width(68.dp),
+                            )
+                            if (current != null) {
+                                AppIconView(
+                                    appKey = current.key,
+                                    label = current.label,
+                                    size = 26.dp,
+                                    iconLoader = iconLoader,
+                                    onClick = { onPick(slot) },
+                                    onLongClick = null,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = current.label,
+                                    color = Color.White.copy(alpha = 0.5f),
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Text(
+                                    text = "Empty",
+                                    color = Color.White.copy(alpha = 0.3f),
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DockPickerSheet(
+    slot: Int,
+    apps: Map<String, AppEntry>,
+    iconLoader: IconLoader,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val installed = remember(apps) { apps.values.sortedBy { it.label.lowercase() } }
+    val filtered = remember(installed, query) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) installed else installed.filter { it.label.contains(trimmed, ignoreCase = true) }
+    }
+
+    LiquidGlassBox(
+        modifier = Modifier.fillMaxSize(),
+        cornerRadius = 0.dp,
+        shape = RoundedCornerShape(0.dp),
+        enableRefraction = false,
+        surfaceTint = Color(0xFF0C0E14).copy(alpha = 0.56f),
+        borderAlphaScale = 0f,
+        contentAlignment = Alignment.TopStart,
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .systemBarsPadding()
+            .padding(horizontal = 18.dp),
+    ) {
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Text("Dock ${slot + 1}", color = Color.White, fontSize = 17.sp)
+                Text(
+                    text = "Choose a shortcut",
+                    color = Color.White.copy(alpha = 0.4f),
+                    fontSize = 11.sp,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "Cancel",
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    )
+                    .padding(10.dp),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        SearchField(query = query, onQueryChange = { query = it })
+        Spacer(Modifier.height(12.dp))
+        AppGrid(
+            apps = filtered,
+            iconLoader = iconLoader,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            onLaunch = { key, _ -> onPick(key) },
+            onLongPress = null,
+        )
+    }
+    }
+}
+
+@Composable
+fun FolderOverlay(
+    folder: HomeItem.Folder,
+    apps: Map<String, AppEntry>,
+    iconLoader: IconLoader,
+    onRename: (String) -> Unit,
+    onAddApps: () -> Unit,
+    onLaunch: (String, Rect?) -> Unit,
+    onLongPress: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var editingName by remember(folder.id, folder.name) { mutableStateOf(folder.name) }
+
+    Box(Modifier.fillMaxSize()) {
+        Scrim(onDismiss)
+        GlassSurface(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp),
+            cornerRadius = 34.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicTextField(
+                        value = editingName,
+                        onValueChange = {
+                            editingName = it
+                            if (it.isNotBlank()) onRename(it)
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        cursorBrush = SolidColor(Color.White),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable(onClick = onAddApps)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text("Edit Apps", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(folder.items, key = { it }) { key ->
+                        val app = apps[key]
+                        if (app != null) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                AppIconView(
+                                    appKey = app.key,
+                                    label = app.label,
+                                    size = 56.dp,
+                                    iconLoader = iconLoader,
+                                    onClick = { onLaunch(app.key, null) },
+                                    onClickWithBounds = { bounds -> onLaunch(app.key, bounds) },
+                                    onLongClick = { onLongPress(app.key) },
+                                )
+                                AppLabel(app.label)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FolderAppPickerSheet(
+    title: String,
+    initialSelected: List<String>,
+    showNameInput: Boolean,
+    apps: List<AppEntry>,
+    iconLoader: IconLoader,
+    onConfirm: (name: String, selectedKeys: List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var folderName by remember { mutableStateOf("Folder") }
+    var query by remember { mutableStateOf("") }
+    val selected = remember { mutableStateListOf<String>().apply { addAll(initialSelected) } }
+
+    val filtered = remember(apps, query) {
+        val q = query.trim()
+        if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) }
+    }
+
+    LiquidGlassBox(
+        modifier = Modifier.fillMaxSize(),
+        cornerRadius = 0.dp,
+        shape = RoundedCornerShape(0.dp),
+        enableRefraction = false,
+        surfaceTint = Color(0xFF0C0E14).copy(alpha = 0.56f),
+        borderAlphaScale = 0f,
+        contentAlignment = Alignment.TopStart,
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .systemBarsPadding()
+            .padding(horizontal = 18.dp),
+    ) {
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "Cancel",
+                color = Color.White.copy(alpha = 0.6f),
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White)
+                    .clickable { onConfirm(folderName, selected.toList()) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    text = "Done (${selected.size})",
+                    color = Color.Black,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        if (showNameInput) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Name:", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
+                Spacer(Modifier.width(10.dp))
+                BasicTextField(
+                    value = folderName,
+                    onValueChange = { folderName = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                    cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        SearchField(query = query, onQueryChange = { query = it })
+        Spacer(Modifier.height(10.dp))
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(filtered, key = { it.key }) { app ->
+                val isSelected = app.key in selected
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (isSelected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                        )
+                        .border(
+                            width = if (isSelected) 1.dp else 0.dp,
+                            color = if (isSelected) Color.White.copy(alpha = 0.5f) else Color.Transparent,
+                            shape = RoundedCornerShape(16.dp),
+                        )
+                        .clickable {
+                            if (isSelected) selected.remove(app.key) else selected.add(app.key)
+                        }
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                ) {
+                    AppIconView(
+                        appKey = app.key,
+                        label = app.label,
+                        size = 48.dp,
+                        iconLoader = iconLoader,
+                        onClick = {
+                            if (isSelected) selected.remove(app.key) else selected.add(app.key)
+                        },
+                        onLongClick = null,
+                    )
+                    AppLabel(app.label)
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+fun PagePickerSheet(
+    pages: List<HomePage>,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        Scrim(onDismiss)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 22.dp),
+        ) {
+            GlassSurface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 10.dp)) {
+                    Text(
+                        text = "Move to page",
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
+                    )
+                    pages.forEachIndexed { index, page ->
+                        val free = page.slots.count { it == null }
+                        MenuRow(
+                            label = "Page ${index + 1}",
+                            subtitle = "$free empty slots",
+                            onClick = { onPick(index) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsSheet(
+    settings: LauncherSettings,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onOpenGridSettings: () -> Unit,
+    onOpenWallpaperPicker: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        Scrim(onDismiss)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 20.dp),
+        ) {
+            GlassSurface(Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 560.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Monolith Settings",
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Done",
+                            color = Color.White.copy(alpha = 0.75f),
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clickable(onClick = onDismiss)
+                                .padding(6.dp),
+                        )
+                    }
+
+                    SettingsToggleRow(
+                        title = "App Drawer Mode",
+                        subtitle = if (settings.drawerEnabled) {
+                            "On — Swipe up to open app drawer"
+                        } else {
+                            "Off — All apps live directly on home pages"
+                        },
+                        checked = settings.drawerEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdate { it.copy(drawerEnabled = enabled) }
+                        },
+                    )
+
+                    SettingsToggleRow(
+                        title = "Swipe Down for Search",
+                        subtitle = "Quickly search apps from anywhere on home",
+                        checked = settings.swipeDownSearch,
+                        onCheckedChange = { enabled ->
+                            onUpdate { it.copy(swipeDownSearch = enabled) }
+                        },
+                    )
+
+                    SettingsToggleRow(
+                        title = "Show App Labels on Home",
+                        subtitle = "Display app and folder names under icons",
+                        checked = settings.showHomeLabels,
+                        onCheckedChange = { show ->
+                            onUpdate { it.copy(showHomeLabels = show) }
+                        },
+                    )
+
+                    SettingsToggleRow(
+                        title = "Liquid Monochrome Icons",
+                        subtitle = if (settings.liquidMonochromeIcons) {
+                            "Frosted white silhouettes inside Liquid Glass tiles"
+                        } else {
+                            "Original color icons inside Liquid Glass tiles"
+                        },
+                        checked = settings.liquidMonochromeIcons,
+                        onCheckedChange = { mono ->
+                            onUpdate { it.copy(liquidMonochromeIcons = mono) }
+                        },
+                    )
+
+                    SettingsToggleRow(
+                        title = "Clock & Date Glass Widget",
+                        subtitle = "Floating Liquid Glass clock at the top of home",
+                        checked = settings.showClockWidget,
+                        onCheckedChange = { show ->
+                            onUpdate { it.copy(showClockWidget = show) }
+                        },
+                    )
+
+                    SettingsToggleRow(
+                        title = "Floating Search Pill",
+                        subtitle = "Compact Liquid Glass search pill above the dock",
+                        checked = settings.showSearchPill,
+                        onCheckedChange = { show ->
+                            onUpdate { it.copy(showSearchPill = show) }
+                        },
+                    )
+
+                    val lockServiceActive = ScreenLockService.isEnabled()
+                    val settingsCtx = LocalContext.current
+                    SettingsToggleRow(
+                        title = "Double Tap to Turn Off Screen",
+                        subtitle = when {
+                            !settings.doubleTapToLock -> "Off"
+                            lockServiceActive -> "Active — Double tap empty home space to sleep"
+                            else -> "Enable Monolith in Accessibility Settings to activate"
+                        },
+                        checked = settings.doubleTapToLock,
+                        onCheckedChange = { enabled ->
+                            onUpdate { it.copy(doubleTapToLock = enabled) }
+                            if (enabled && !ScreenLockService.isEnabled()) {
+                                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                try {
+                                    settingsCtx.startActivity(intent)
+                                } catch (_: Throwable) {
+                                }
+                            }
+                        },
+                    )
+
+                    Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp)) {
+                        Text("Icon Size", color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Compact" to 0.88f, "Standard" to 1.0f, "Large" to 1.12f)
+                                .forEach { (label, scale) ->
+                                    val active = kotlin.math.abs(settings.iconScale - scale) < 0.03f
+                                    ChoiceChip(
+                                        label = label,
+                                        selected = active,
+                                        onClick = { onUpdate { it.copy(iconScale = scale) } },
+                                    )
+                                }
+                        }
+                    }
+
+                    MenuRow(
+                        label = "Grid & Dock Layout",
+                        subtitle = "${settings.gridColumns}×${settings.gridRows} grid · ${settings.dockSlots} dock shortcuts",
+                        onClick = onOpenGridSettings,
+                    )
+                    MenuRow(
+                        label = "Wallpaper Style",
+                        subtitle = settings.wallpaperStyle.title,
+                        onClick = onOpenWallpaperPicker,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 22.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(text = title, color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp)
+            Spacer(Modifier.height(2.dp))
+            Text(text = subtitle, color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = Color.White,
+                uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
+                uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Color.White else Color.White.copy(alpha = 0.08f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.Black else Color.White.copy(alpha = 0.85f),
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+fun GridSettingsSheet(
+    settings: LauncherSettings,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        Scrim(onDismiss)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 22.dp),
+        ) {
+            GlassSurface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
+                    Text(
+                        text = "Grid & Dock",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text("Columns", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf(4, 5).forEach { cols ->
+                            ChoiceChip(
+                                label = "$cols Columns",
+                                selected = settings.gridColumns == cols,
+                                onClick = { onUpdate { it.copy(gridColumns = cols) } },
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    Text("Rows", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf(4, 5, 6).forEach { rows ->
+                            ChoiceChip(
+                                label = "$rows Rows",
+                                selected = settings.gridRows == rows,
+                                onClick = { onUpdate { it.copy(gridRows = rows) } },
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    Text("Dock Shortcuts", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        (3..MAX_DOCK_SLOTS).forEach { count ->
+                            ChoiceChip(
+                                label = "$count Icons",
+                                selected = settings.dockSlots == count,
+                                onClick = { onUpdate { it.copy(dockSlots = count) } },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WallpaperPickerSheet(
+    current: WallpaperStyle,
+    customWallpaperPath: String?,
+    savingPhoto: Boolean,
+    photoError: Boolean,
+    onSelect: (WallpaperStyle) -> Unit,
+    onPickFromGallery: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+
+    Box(Modifier.fillMaxSize()) {
+        Scrim(onDismiss)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 22.dp),
+        ) {
+            GlassSurface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+                    Text(
+                        text = "Wallpaper Style",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    MenuRow(
+                        label = if (savingPhoto) "Loading photo…" else "Choose from Gallery",
+                        subtitle = if (customWallpaperPath == null) {
+                            "Select a photo from Gallery or Photos"
+                        } else {
+                            "A custom photo wallpaper is currently selected"
+                        },
+                        tone = Color(0xFFB3D4FF),
+                        onClick = onPickFromGallery,
+                    )
+                    if (photoError) {
+                        Text(
+                            text = "Could not load that photo. Please try another image.",
+                            color = Color(0xFFFFB4AB),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 4.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        WallpaperStyle.entries.forEach { style ->
+                            val selected = customWallpaperPath == null && style == current
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onSelect(style) },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(88.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .border(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(16.dp),
+                                        ),
+                                ) {
+                                    Wallpaper(style = style, modifier = Modifier.fillMaxSize())
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = style.title,
+                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.6f),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun QuickSearchSheet(
+    apps: List<AppEntry>,
+    iconLoader: IconLoader,
+    onLaunch: (String, Rect?) -> Unit,
+    onLongPress: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(apps, query) {
+        val q = query.trim()
+        if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) }
+    }
+
+    LiquidGlassBox(
+        modifier = Modifier.fillMaxSize(),
+        cornerRadius = 0.dp,
+        shape = RoundedCornerShape(0.dp),
+        enableRefraction = false,
+        surfaceTint = Color(0xFF0C0E14).copy(alpha = 0.56f),
+        borderAlphaScale = 0f,
+        contentAlignment = Alignment.TopStart,
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .systemBarsPadding()
+            .padding(horizontal = 18.dp),
+    ) {
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SearchField(
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = "Quick search apps...",
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Close",
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clickable(onClick = onDismiss)
+                    .padding(8.dp),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        AppGrid(
+            apps = filtered,
+            iconLoader = iconLoader,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            onLaunch = onLaunch,
+            onLongPress = onLongPress,
+        )
+    }
+    }
+}
