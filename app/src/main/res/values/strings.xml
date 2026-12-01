@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Monolith</string>
+    <string name="lock_service_label">Monolith Double-Tap to Lock</string>
+    <string name="lock_service_description">Allows double-tapping an empty area on the Monolith home screen to turn off the screen. Does not read screen content.</string>
+</resources>
