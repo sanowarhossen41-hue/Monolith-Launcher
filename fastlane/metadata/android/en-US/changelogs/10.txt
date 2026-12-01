@@ -1,0 +1,1 @@
+First public release. Liquid Glass clock widget, glass dock, wallpaper-aware blur, wallpaper picker, double-tap to lock, swipe up for the app drawer, custom app icons, and uninstall from the launcher. No ads, no tracking, no internet permission.
