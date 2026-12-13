@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
@@ -175,6 +176,135 @@ fun DrawScope.drawWallpaper(
         WallpaperStyle.OLED_BLACK -> {
             drawRect(Color.Black)
         }
+        WallpaperStyle.IOS_27_TITANIUM -> {
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF4B3D30),
+                        Color(0xFF8A7560),
+                        Color(0xFFD5C4AE),
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height * 0.42f),
+                ),
+            )
+            // Deep espresso lower sweep
+            val lowerWave = Path().apply {
+                moveTo(0f, size.height * 0.46f)
+                cubicTo(
+                    size.width * 0.34f, size.height * 0.34f,
+                    size.width * 0.72f, size.height * 0.52f,
+                    size.width, size.height * 0.38f,
+                )
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+            drawPath(
+                path = lowerWave,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF231D19),
+                        Color(0xFF3E332B),
+                        Color(0xFF7B6754),
+                    ),
+                    start = Offset(0f, size.height * 0.85f),
+                    end = Offset(size.width, size.height * 0.35f),
+                ),
+            )
+            // Mid sweeping champagne glass ribbon
+            val midRibbon = Path().apply {
+                moveTo(-size.width * 0.1f, size.height * 0.56f)
+                cubicTo(
+                    size.width * 0.28f, size.height * 0.24f,
+                    size.width * 0.72f, size.height * 0.30f,
+                    size.width * 1.1f, size.height * 0.10f,
+                )
+                lineTo(size.width * 1.1f, size.height * 0.42f)
+                cubicTo(
+                    size.width * 0.65f, size.height * 0.58f,
+                    size.width * 0.25f, size.height * 0.62f,
+                    -size.width * 0.1f, size.height * 0.82f,
+                )
+                close()
+            }
+            drawPath(
+                path = midRibbon,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF6B5948).copy(alpha = 0.65f),
+                        Color(0xFFCBB8A2).copy(alpha = 0.78f),
+                        Color(0xFFE7DAC9).copy(alpha = 0.68f),
+                    ),
+                    start = Offset(0f, size.height * 0.7f),
+                    end = Offset(size.width, size.height * 0.15f),
+                ),
+            )
+            // Upper-left sculpted arc
+            val upperArc = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(size.width * 0.62f, 0f)
+                cubicTo(
+                    size.width * 0.52f, size.height * 0.24f,
+                    size.width * 0.26f, size.height * 0.36f,
+                    0f, size.height * 0.44f,
+                )
+                close()
+            }
+            drawPath(
+                path = upperArc,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF534437),
+                        Color(0xFFA7917A),
+                        Color(0xFFD8C8B4).copy(alpha = 0.88f),
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width * 0.55f, size.height * 0.32f),
+                ),
+            )
+            // Luminous glass fold rim highlights
+            val fold1 = Path().apply {
+                moveTo(0f, size.height * 0.44f)
+                cubicTo(
+                    size.width * 0.26f, size.height * 0.36f,
+                    size.width * 0.52f, size.height * 0.24f,
+                    size.width * 0.62f, 0f,
+                )
+            }
+            drawPath(
+                path = fold1,
+                color = Color(0xFFF6EFE6).copy(alpha = 0.42f),
+                style = Stroke(width = 3.2f),
+            )
+            val fold2 = Path().apply {
+                moveTo(0f, size.height * 0.72f)
+                cubicTo(
+                    size.width * 0.32f, size.height * 0.58f,
+                    size.width * 0.70f, size.height * 0.56f,
+                    size.width, size.height * 0.38f,
+                )
+            }
+            drawPath(
+                path = fold2,
+                color = Color(0xFFF2E8DA).copy(alpha = 0.30f),
+                style = Stroke(width = 2.6f),
+            )
+            val fold3 = Path().apply {
+                moveTo(0f, size.height * 0.86f)
+                cubicTo(
+                    size.width * 0.38f, size.height * 0.72f,
+                    size.width * 0.76f, size.height * 0.76f,
+                    size.width, size.height * 0.62f,
+                )
+            }
+            drawPath(
+                path = fold3,
+                color = Color(0xFFEDE0CE).copy(alpha = 0.22f),
+                style = Stroke(width = 2.2f),
+            )
+        }
+
     }
 }
 
@@ -214,6 +344,11 @@ fun computeWallpaperLuminance(
         WallpaperStyle.OLED_BLACK -> WallpaperLuminance(
             topStripLuminance = systemFallbackLuminance?.takeIf { false } ?: 0f,
             overallLuminance = 0f,
+        )
+
+        WallpaperStyle.IOS_27_TITANIUM -> WallpaperLuminance(
+            topStripLuminance = 0.40f,
+            overallLuminance = 0.34f,
         )
     }
 }
@@ -337,17 +472,20 @@ fun rememberBlurredWallpaperBackdrop(
     style: WallpaperStyle,
     customImage: ImageBitmap?,
     screenSize: IntSize,
+    blurLevel: Float = 1.0f,
 ): ImageBitmap? {
     val keyW = (screenSize.width / 8).coerceIn(96, 180)
     val keyH = (screenSize.height / 8).coerceIn(160, 380)
+    val quantizedBlur = (blurLevel * 10f).roundToInt()
     val backdrop by produceState<ImageBitmap?>(
         initialValue = null,
-        key1 = style,
+        key1 = style to quantizedBlur,
         key2 = customImage,
         key3 = keyW to keyH,
     ) {
         value = withContext(Dispatchers.Default) {
-            renderBlurredWallpaperBitmap(style, customImage, keyW, keyH)?.asImageBitmap()
+            val radius = (blurLevel * 9f).roundToInt().coerceIn(2, 20)
+            renderBlurredWallpaperBitmap(style, customImage, keyW, keyH, radius)?.asImageBitmap()
         }
     }
     return backdrop
@@ -358,6 +496,7 @@ private fun renderBlurredWallpaperBitmap(
     customImage: ImageBitmap?,
     width: Int,
     height: Int,
+    blurRadius: Int = 9,
 ): Bitmap? {
     if (width <= 0 || height <= 0) return null
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -382,7 +521,7 @@ private fun renderBlurredWallpaperBitmap(
         drawProceduralWallpaperToCanvas(canvas, width.toFloat(), height.toFloat(), style)
     }
 
-    fastBoxBlur(bitmap, radius = 9, passes = 3)
+    fastBoxBlur(bitmap, radius = blurRadius, passes = 3)
     return bitmap
 }
 
@@ -475,6 +614,47 @@ private fun drawProceduralWallpaperToCanvas(
         WallpaperStyle.OLED_BLACK -> {
             canvas.drawColor(AndroidColor.BLACK)
         }
+        WallpaperStyle.IOS_27_TITANIUM -> {
+            paint.shader = LinearGradient(
+                0f, 0f, w, h * 0.45f,
+                intArrayOf(0xFF4B3D30.toInt(), 0xFF8A7560.toInt(), 0xFFD5C4AE.toInt()),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, w, h, paint)
+
+            val lowerWave = AndroidPath().apply {
+                moveTo(0f, h * 0.46f)
+                cubicTo(w * 0.34f, h * 0.34f, w * 0.72f, h * 0.52f, w, h * 0.38f)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            paint.shader = LinearGradient(
+                0f, h * 0.85f, w, h * 0.35f,
+                intArrayOf(0xFF231D19.toInt(), 0xFF3E332B.toInt(), 0xFF7B6754.toInt()),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawPath(lowerWave, paint)
+
+            val midRibbon = AndroidPath().apply {
+                moveTo(-w * 0.1f, h * 0.56f)
+                cubicTo(w * 0.28f, h * 0.24f, w * 0.72f, h * 0.30f, w * 1.1f, h * 0.10f)
+                lineTo(w * 1.1f, h * 0.42f)
+                cubicTo(w * 0.65f, h * 0.58f, w * 0.25f, h * 0.62f, -w * 0.1f, h * 0.82f)
+                close()
+            }
+            paint.shader = LinearGradient(
+                0f, h * 0.7f, w, h * 0.15f,
+                intArrayOf(0xA66B5948.toInt(), 0xC7CBB8A2.toInt(), 0xADE7DAC9.toInt()),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawPath(midRibbon, paint)
+            paint.shader = null
+        }
+
     }
 }
 
@@ -665,4 +845,55 @@ fun Wallpaper(
     customImage: ImageBitmap? = null,
 ) {
     Canvas(modifier) { drawWallpaper(size, style, customImage) }
+}
+
+suspend fun syncWallpaperToSystem(
+    context: Context,
+    style: WallpaperStyle,
+    customImage: ImageBitmap?,
+    blur: Boolean,
+    blurLevel: Float,
+    dim: Float,
+) = withContext(Dispatchers.IO) {
+    try {
+        val dm = context.resources.displayMetrics
+        val w = dm.widthPixels.coerceIn(720, 1440)
+        val h = dm.heightPixels.coerceIn(1280, 3200)
+        val bmp = if (blur) {
+            val smallW = (w / 6).coerceIn(120, 240)
+            val smallH = (h / 6).coerceIn(220, 520)
+            val radius = (blurLevel * 9f).roundToInt().coerceIn(2, 20)
+            val small = renderBlurredWallpaperBitmap(style, customImage, smallW, smallH, radius)
+                ?: return@withContext
+            Bitmap.createScaledBitmap(small, w, h, true).also {
+                if (it !== small) small.recycle()
+            }
+        } else {
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = AndroidCanvas(out)
+            if (customImage != null) {
+                canvas.drawColor(AndroidColor.BLACK)
+                val src = customImage.asAndroidBitmap()
+                val scale = max(w.toFloat() / src.width, h.toFloat() / src.height)
+                val dstW = (src.width * scale).roundToInt().coerceAtLeast(1)
+                val dstH = (src.height * scale).roundToInt().coerceAtLeast(1)
+                val left = ((w - dstW) / 2f).roundToInt()
+                val top = ((h - dstH) / 2f).roundToInt()
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                canvas.drawBitmap(src, null, android.graphics.Rect(left, top, left + dstW, top + dstH), paint)
+            } else {
+                drawProceduralWallpaperToCanvas(canvas, w.toFloat(), h.toFloat(), style)
+            }
+            out
+        }
+        if (dim > 0.01f) {
+            val canvas = AndroidCanvas(bmp)
+            val alpha = (dim.coerceIn(0f, 0.65f) * 255f).roundToInt()
+            canvas.drawColor(AndroidColor.argb(alpha, 0, 0, 0))
+        }
+        val wm = WallpaperManager.getInstance(context)
+        wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM)
+        bmp.recycle()
+    } catch (_: Throwable) {
+    }
 }

@@ -107,7 +107,8 @@ fun AppDrawer(
         cornerRadius = 0.dp,
         shape = RoundedCornerShape(0.dp),
         enableRefraction = false,
-        surfaceTint = Color(0xFF0C0E14).copy(alpha = 0.56f),
+        skipBackdropRedraw = true,
+        surfaceTint = Color(0xFF0E121C).copy(alpha = 0.72f),
         borderAlphaScale = 0f,
         contentAlignment = Alignment.TopStart,
     ) {
@@ -168,8 +169,10 @@ fun AppDrawer(
                             ),
                         cornerRadius = 23.dp,
                         shape = CircleShape,
-                        enableRefraction = true,
-                        refractionStrengthPx = 6f,
+                        enableRefraction = false,
+                        skipBackdropRedraw = true,
+                        surfaceTint = Color.White.copy(alpha = 0.16f),
+                        borderAlphaScale = 1.40f,
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -181,31 +184,38 @@ fun AppDrawer(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            if (apps.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (state.query.isBlank()) "No apps installed" else "No matches",
-                        color = Color.White.copy(alpha = 0.45f),
-                        fontSize = 13.sp,
+            LiquidGlassGroupCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                cornerRadius = 28.dp,
+                surfaceTint = Color.White.copy(alpha = 0.06f),
+            ) {
+                if (apps.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (state.query.isBlank()) "No apps installed" else "No matches",
+                            color = Color.White.copy(alpha = 0.56f),
+                            fontSize = 13.sp,
+                        )
+                    }
+                } else {
+                    AppGrid(
+                        apps = apps,
+                        iconLoader = iconLoader,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp)
+                            .nestedScroll(closeOnOverscroll),
+                        iconSize = (54.dp * state.settings.iconScale).coerceIn(46.dp, 72.dp),
+                        gridState = gridState,
+                        onLaunch = onLaunch,
+                        onLongPress = onLongPress,
                     )
                 }
-            } else {
-                AppGrid(
-                    apps = apps,
-                    iconLoader = iconLoader,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .nestedScroll(closeOnOverscroll),
-                    gridState = gridState,
-                    onLaunch = onLaunch,
-                    onLongPress = onLongPress,
-                )
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -231,7 +241,7 @@ fun AppGrid(
         verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        items(items = apps, key = { it.key }) { app ->
+        items(items = apps, key = { it.key }, contentType = { "app" }) { app ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 AppIconView(
                     appKey = app.key,
@@ -266,8 +276,8 @@ fun SearchField(
             .height(46.dp),
         cornerRadius = pillRadius,
         shape = RoundedCornerShape(pillRadius),
-        enableRefraction = true,
-        refractionStrengthPx = 6f,
+        enableRefraction = false,
+        skipBackdropRedraw = true,
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
@@ -300,17 +310,14 @@ fun SearchField(
                 },
             )
             if (query.isNotEmpty()) {
-                Text(
+                Spacer(Modifier.width(8.dp))
+                LiquidGlassPillButton(
                     text = "Clear",
-                    color = Color.White.copy(alpha = 0.65f),
+                    onClick = { onQueryChange("") },
                     fontSize = 11.sp,
-                    modifier = Modifier
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { onQueryChange("") },
-                        )
-                        .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
+                    horizontalPadding = 10.dp,
+                    verticalPadding = 4.dp,
+                    cornerRadius = 14.dp,
                 )
             }
         }

@@ -22,8 +22,8 @@ android {
         applicationId = "com.monolith.launcher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.4"
+        versionCode = 26
+        versionName = "3.1"
         resourceConfigurations += listOf("en")
     }
 
@@ -90,6 +90,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 

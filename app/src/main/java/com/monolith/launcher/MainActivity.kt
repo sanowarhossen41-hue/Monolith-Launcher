@@ -9,6 +9,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : ComponentActivity() {
 
@@ -49,6 +51,11 @@ class MainActivity : ComponentActivity() {
         setContent { LauncherApp(viewModel) }
     }
 
+    override fun onResume() {
+        super.onResume()
+        WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         launcherHasFocus = hasFocus
@@ -57,6 +64,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        viewModel.onHomePressed(returnToDefaultPage = launcherHasFocus)
+        WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+        if (intent.getBooleanExtra(ScreenLockService.EXTRA_OPEN_CONTROL_CENTER, false)) {
+            intent.removeExtra(ScreenLockService.EXTRA_OPEN_CONTROL_CENTER)
+            viewModel.openControlCenter()
+        } else {
+            viewModel.onHomePressed(returnToDefaultPage = launcherHasFocus)
+        }
     }
 }

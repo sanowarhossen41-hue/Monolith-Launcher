@@ -43,7 +43,7 @@ class AppRepository(context: Context) {
     private val launcherApps: LauncherApps? =
         this.context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
     private val density: Int = this.context.resources.displayMetrics.densityDpi
-    private val iconCache = LruCache<String, ImageBitmap>(192)
+    private val iconCache = LruCache<String, ImageBitmap>(512)
     private var activities: Map<String, LauncherActivityInfo> = emptyMap()
     @Volatile
     private var customIconPaths: Map<String, String> = emptyMap()
@@ -80,6 +80,12 @@ class AppRepository(context: Context) {
                     .ifEmpty { info.componentName.packageName },
             )
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+    }
+
+    fun cachedIcon(key: String, sizePx: Int, monochrome: Boolean = false): ImageBitmap? {
+        val customPath = customIconPaths[key]
+        val cacheKey = "$key#$sizePx#${if (monochrome) "mono" else "color"}#${customPath.orEmpty().hashCode()}"
+        return iconCache.get(cacheKey)
     }
 
     fun icon(key: String, sizePx: Int, monochrome: Boolean = false): ImageBitmap? {
@@ -268,12 +274,11 @@ class AppRepository(context: Context) {
         val raw = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val rawCanvas = Canvas(raw)
 
+        val nativeMonochrome = drawable is AdaptiveIconDrawable &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            drawable.monochrome != null
         val preferredLayer: Drawable? = if (drawable is AdaptiveIconDrawable) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawable.monochrome != null) {
-                drawable.monochrome
-            } else {
-                drawable.foreground
-            }
+            if (nativeMonochrome) drawable.monochrome else drawable.foreground
         } else {
             null
         }
@@ -293,7 +298,11 @@ class AppRepository(context: Context) {
             return Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         }
 
-        val monoRaw = convertToFrostedSilhouette(raw, bounds)
+        val monoRaw = if (nativeMonochrome) {
+            tintAlphaOnlyWhite(raw)
+        } else {
+            convertToFrostedSilhouette(raw, bounds)
+        }
         raw.recycle()
 
         val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -316,40 +325,161 @@ class AppRepository(context: Context) {
         return out
     }
 
+    private fun tintAlphaOnlyWhite(source: Bitmap): Bitmap {
+        val w = source.width
+        val h = source.height
+        val pixels = IntArray(w * h)
+        source.getPixels(pixels, 0, w, 0, 0, w, h)
+        for (i in pixels.indices) {
+            val a = Color.alpha(pixels[i])
+            pixels[i] = if (a < 12) 0 else Color.argb(a, 255, 255, 255)
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, w, 0, 0, w, h)
+        }
+    }
+
     private fun convertToFrostedSilhouette(source: Bitmap, bounds: Rect): Bitmap {
         val w = source.width
         val h = source.height
         val pixels = IntArray(w * h)
         source.getPixels(pixels, 0, w, 0, 0, w, h)
 
-        val opaqueTile = hasOpaqueCorners(source, bounds)
-        if (opaqueTile) {
-            val bgLum = cornerLuminance(source, bounds)
+        var opaqueCount = 0
+        val bw = bounds.width().coerceAtLeast(1)
+        val bh = bounds.height().coerceAtLeast(1)
+        for (y in bounds.top until bounds.bottom) {
+            val row = y * w
+            for (x in bounds.left until bounds.right) {
+                if (Color.alpha(pixels[row + x]) > 200) opaqueCount++
+            }
+        }
+        val fillRatio = opaqueCount.toFloat() / (bw * bh).toFloat()
+        val hasSolidPlate = hasOpaqueCorners(source, bounds) || fillRatio > 0.44f
+
+        if (hasSolidPlate) {
+            val bgColor = dominantPerimeterColor(pixels, w, bounds)
+            val bgR = Color.red(bgColor) / 255f
+            val bgG = Color.green(bgColor) / 255f
+            val bgB = Color.blue(bgColor) / 255f
+            val outPixels = IntArray(w * h)
+            var fgCount = 0
+
             for (y in bounds.top until bounds.bottom) {
                 val row = y * w
                 for (x in bounds.left until bounds.right) {
                     val c = pixels[row + x]
                     val a = Color.alpha(c)
-                    if (a < 16) {
-                        pixels[row + x] = 0
-                    } else {
-                        val lum = (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f
-                        val diff = kotlin.math.abs(lum - bgLum)
-                        val glyphAlpha = ((diff * 2.2f).coerceIn(0.18f, 1f) * a).roundToInt().coerceIn(0, 255)
-                        pixels[row + x] = Color.argb(glyphAlpha, 255, 255, 255)
+                    if (a >= 16) {
+                        val dr = (Color.red(c) / 255f) - bgR
+                        val dg = (Color.green(c) / 255f) - bgG
+                        val db = (Color.blue(c) / 255f) - bgB
+                        val colorDist = kotlin.math.sqrt(dr * dr + dg * dg + db * db) / 1.732f
+                        val fgStrength = ((colorDist - 0.11f) / 0.22f).coerceIn(0f, 1f)
+                        val glyphAlpha = (fgStrength * a).roundToInt().coerceIn(0, 255)
+                        if (glyphAlpha >= 14) {
+                            outPixels[row + x] = Color.argb(glyphAlpha, 255, 255, 255)
+                            fgCount++
+                        }
                     }
                 }
+            }
+
+            // If background was a gradient so single-color subtraction left >68% opaque,
+            // fall back to local high-contrast edge/detail extraction.
+            if (opaqueCount > 0 && fgCount.toFloat() / opaqueCount.toFloat() > 0.68f) {
+                val step = max(2, min(bw, bh) / 14)
+                for (y in bounds.top until bounds.bottom) {
+                    val row = y * w
+                    for (x in bounds.left until bounds.right) {
+                        val c = pixels[row + x]
+                        val a = Color.alpha(c)
+                        if (a < 24) {
+                            outPixels[row + x] = 0
+                        } else {
+                            val nx = (x + step).coerceIn(bounds.left, bounds.right - 1)
+                            val px = (x - step).coerceIn(bounds.left, bounds.right - 1)
+                            val ny = (y + step).coerceIn(bounds.top, bounds.bottom - 1)
+                            val py = (y - step).coerceIn(bounds.top, bounds.bottom - 1)
+                            val n1 = pixels[row + nx]
+                            val n2 = pixels[row + px]
+                            val n3 = pixels[ny * w + x]
+                            val n4 = pixels[py * w + x]
+                            val avgR = (Color.red(n1) + Color.red(n2) + Color.red(n3) + Color.red(n4)) * 0.25f
+                            val avgG = (Color.green(n1) + Color.green(n2) + Color.green(n3) + Color.green(n4)) * 0.25f
+                            val avgB = (Color.blue(n1) + Color.blue(n2) + Color.blue(n3) + Color.blue(n4)) * 0.25f
+                            val dr = (Color.red(c) - avgR) / 255f
+                            val dg = (Color.green(c) - avgG) / 255f
+                            val db = (Color.blue(c) - avgB) / 255f
+                            val localContrast = kotlin.math.sqrt(dr * dr + dg * dg + db * db) / 1.732f
+                            val strength = ((localContrast - 0.05f) / 0.18f).coerceIn(0f, 1f)
+                            val ga = (strength * a).roundToInt().coerceIn(0, 255)
+                            outPixels[row + x] = if (ga < 14) 0 else Color.argb(ga, 255, 255, 255)
+                        }
+                    }
+                }
+            }
+
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                setPixels(outPixels, 0, w, 0, 0, w, h)
             }
         } else {
             for (i in pixels.indices) {
                 val a = Color.alpha(pixels[i])
                 pixels[i] = if (a < 12) 0 else Color.argb(a, 255, 255, 255)
             }
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                setPixels(pixels, 0, w, 0, 0, w, h)
+            }
         }
+    }
 
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
-            setPixels(pixels, 0, w, 0, 0, w, h)
+    private fun dominantPerimeterColor(pixels: IntArray, w: Int, bounds: Rect): Int {
+        val counts = HashMap<Int, Int>(64)
+        val bw = bounds.width().coerceAtLeast(1)
+        val bh = bounds.height().coerceAtLeast(1)
+        val insetX = max(2, bw / 5)
+        val insetY = max(2, bh / 5)
+        for (y in bounds.top until bounds.bottom) {
+            val row = y * w
+            val inYRing = y < bounds.top + insetY || y >= bounds.bottom - insetY
+            for (x in bounds.left until bounds.right) {
+                if (!inYRing && x >= bounds.left + insetX && x < bounds.right - insetX) continue
+                val c = pixels[row + x]
+                if (Color.alpha(c) > 200) {
+                    val qr = (Color.red(c) shr 4) shl 4
+                    val qg = (Color.green(c) shr 4) shl 4
+                    val qb = (Color.blue(c) shr 4) shl 4
+                    val key = Color.rgb(qr, qg, qb)
+                    counts[key] = (counts[key] ?: 0) + 1
+                }
+            }
         }
+        return counts.maxByOrNull { it.value }?.key ?: Color.BLACK
+    }
+
+    private fun averageCornerColor(bitmap: Bitmap, bounds: Rect): Int {
+        val insetX = max(2, bounds.width() / 12)
+        val insetY = max(2, bounds.height() / 12)
+        val samples = listOf(
+            bounds.left + insetX to bounds.top + insetY,
+            bounds.right - 1 - insetX to bounds.top + insetY,
+            bounds.left + insetX to bounds.bottom - 1 - insetY,
+            bounds.right - 1 - insetX to bounds.bottom - 1 - insetY,
+        )
+        var r = 0
+        var g = 0
+        var b = 0
+        samples.forEach { (x, y) ->
+            val c = bitmap.getPixel(
+                x.coerceIn(0, bitmap.width - 1),
+                y.coerceIn(0, bitmap.height - 1),
+            )
+            r += Color.red(c)
+            g += Color.green(c)
+            b += Color.blue(c)
+        }
+        return Color.rgb(r / samples.size, g / samples.size, b / samples.size)
     }
 
     private fun findVisibleBounds(bitmap: Bitmap): Rect? {

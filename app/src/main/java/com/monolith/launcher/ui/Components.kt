@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.monolith.launcher.data.AppEntry
+import com.monolith.launcher.data.IconPackStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -65,13 +68,23 @@ fun AppIconView(
     onClick: () -> Unit,
     onClickWithBounds: ((AndroidRect?) -> Unit)? = null,
     onLongClick: (() -> Unit)?,
+    isDockItem: Boolean = false,
 ) {
-    var windowBounds by remember { mutableStateOf<AndroidRect?>(null) }
-    val monochrome = LocalLiquidMonochrome.current
+    val coordsHolder = remember { IconCoordsHolder() }
+    val iconPackStyle = LocalIconPackStyle.current
+    val glassOverrides = LocalGlassOverrideApps.current
+    val useGlass = glassOverrides[appKey] ?: if (isDockItem) LocalDockIconsGlass.current else LocalHomeIconsGlass.current
+    val monochrome = LocalLiquidMonochrome.current || iconPackStyle == IconPackStyle.LIQUID_MONOCHROME || iconPackStyle == IconPackStyle.NOTHING_OS
     val customIconPath = LocalCustomIcons.current[appKey]
+    val cachedLoader = LocalCachedIconLoader.current
     val px = with(LocalDensity.current) { size.roundToPx() }.coerceIn(48, 256)
-    val icon by produceState<ImageBitmap?>(null, appKey, px, monochrome, customIconPath) {
-        value = withContext(Dispatchers.IO) { iconLoader(appKey, px, monochrome) }
+    val initialCached = remember(appKey, px, monochrome, customIconPath) {
+        cachedLoader(appKey, px, monochrome)
+    }
+    val icon by produceState<ImageBitmap?>(initialCached, appKey, px, monochrome, customIconPath) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { iconLoader(appKey, px, monochrome) }
+        }
     }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -79,22 +92,20 @@ fun AppIconView(
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 900f),
         label = "iconScale",
     )
-    val cornerRadius = size * 0.26f
+    val cornerRadius = size * LocalIconCornerFraction.current
 
     LiquidGlassBox(
         modifier = modifier
             .size(size)
-            .onGloballyPositioned { coords ->
-                if (coords.isAttached) {
-                    val b = coords.boundsInWindow()
-                    windowBounds = AndroidRect(
-                        b.left.roundToInt(),
-                        b.top.roundToInt(),
-                        b.right.roundToInt(),
-                        b.bottom.roundToInt(),
-                    )
-                }
-            }
+            .then(
+                if (onClickWithBounds != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        coordsHolder.coords = if (coords.isAttached) coords else null
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -103,12 +114,50 @@ fun AppIconView(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {
-                    if (onClickWithBounds != null) onClickWithBounds(windowBounds) else onClick()
+                    if (onClickWithBounds != null) {
+                        val c = coordsHolder.coords?.takeIf { it.isAttached }
+                        val bounds = c?.boundsInWindow()?.let { b ->
+                            AndroidRect(
+                                b.left.roundToInt(),
+                                b.top.roundToInt(),
+                                b.right.roundToInt(),
+                                b.bottom.roundToInt(),
+                            )
+                        }
+                        onClickWithBounds(bounds)
+                    } else {
+                        onClick()
+                    }
                 },
                 onLongClick = onLongClick,
             ),
         cornerRadius = cornerRadius,
         enableRefraction = false,
+        skipBackdropRedraw = true,
+        surfaceTint = if (!useGlass) {
+            Color.Transparent
+        } else {
+            when (iconPackStyle) {
+                IconPackStyle.DARK_BLACK -> Color(0xFF06070A).copy(alpha = 0.88f)
+                IconPackStyle.NOTHING_OS -> Color(0xFF040406).copy(alpha = 0.94f)
+                IconPackStyle.PIXEL_TONAL -> Color(0xFF3E4E6E).copy(alpha = 0.42f)
+                IconPackStyle.CLASSIC_COLOR -> Color.Transparent
+                IconPackStyle.LIQUID_MONOCHROME -> Color(0xFF121620).copy(alpha = 0.30f)
+                IconPackStyle.IOS_27 -> Color(0xFFF6EFE6).copy(alpha = 0.16f)
+                IconPackStyle.LIQUID_GLASS -> if (monochrome) Color(0xFF121620).copy(alpha = 0.30f) else null
+            }
+        },
+        borderAlphaScale = if (!useGlass) {
+            0f
+        } else {
+            when (iconPackStyle) {
+                IconPackStyle.CLASSIC_COLOR -> 0.22f
+                IconPackStyle.DARK_BLACK -> 0.78f
+                IconPackStyle.NOTHING_OS -> 0.92f
+                IconPackStyle.IOS_27 -> 1.45f
+                else -> 1f
+            }
+        },
         contentAlignment = Alignment.Center,
     ) {
         val bitmap = icon
@@ -119,6 +168,23 @@ fun AppIconView(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
+            if (useGlass && iconPackStyle == IconPackStyle.IOS_27) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.24f),
+                                    Color.White.copy(alpha = 0.05f),
+                                    Color.Transparent,
+                                ),
+                                start = Offset(0f, 0f),
+                                end = Offset(px * 0.85f, px * 0.85f),
+                            ),
+                        ),
+                )
+            }
         } else {
             MonogramGlyph(label = label, size = size)
         }
@@ -152,7 +218,7 @@ fun FolderView(
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 900f),
         label = "folderScale",
     )
-    val cornerRadius = size * 0.26f
+    val cornerRadius = size * LocalIconCornerFraction.current
     val cell = size * 0.36f
     val gap = size * 0.055f
 
@@ -171,6 +237,20 @@ fun FolderView(
             ),
         cornerRadius = cornerRadius,
         enableRefraction = false,
+        skipBackdropRedraw = true,
+        surfaceTint = if (!LocalHomeIconsGlass.current) {
+            Color.Transparent
+        } else {
+            when (LocalIconPackStyle.current) {
+                IconPackStyle.DARK_BLACK -> Color(0xFF06070A).copy(alpha = 0.88f)
+                IconPackStyle.NOTHING_OS -> Color(0xFF040406).copy(alpha = 0.94f)
+                IconPackStyle.PIXEL_TONAL -> Color(0xFF3E4E6E).copy(alpha = 0.42f)
+                IconPackStyle.IOS_27 -> Color(0xFFF6EFE6).copy(alpha = 0.18f)
+                IconPackStyle.LIQUID_MONOCHROME -> Color(0xFF121620).copy(alpha = 0.30f)
+                else -> if (LocalLiquidMonochrome.current) Color(0xFF121620).copy(alpha = 0.30f) else null
+            }
+        },
+        borderAlphaScale = if (!LocalHomeIconsGlass.current) 0f else 1f,
         contentAlignment = Alignment.Center,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -193,18 +273,26 @@ fun FolderView(
 
 @Composable
 private fun MiniIcon(key: String, label: String, size: Dp, iconLoader: IconLoader) {
-    val monochrome = LocalLiquidMonochrome.current
+    val iconPackStyle = LocalIconPackStyle.current
+    val monochrome = LocalLiquidMonochrome.current || iconPackStyle == IconPackStyle.LIQUID_MONOCHROME || iconPackStyle == IconPackStyle.NOTHING_OS
     val customIconPath = LocalCustomIcons.current[key]
+    val cachedLoader = LocalCachedIconLoader.current
     val px = with(LocalDensity.current) { size.roundToPx() }.coerceIn(32, 128)
-    val icon by produceState<ImageBitmap?>(null, key, px, monochrome, customIconPath) {
-        value = withContext(Dispatchers.IO) { iconLoader(key, px, monochrome) }
+    val initialCached = remember(key, px, monochrome, customIconPath) {
+        cachedLoader(key, px, monochrome)
     }
-    val corner = size * 0.26f
-    LiquidGlassBox(
-        modifier = Modifier.size(size),
-        cornerRadius = corner,
-        enableRefraction = false,
-        borderAlphaScale = 0.72f,
+    val icon by produceState<ImageBitmap?>(initialCached, key, px, monochrome, customIconPath) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { iconLoader(key, px, monochrome) }
+        }
+    }
+    val useGlass = LocalGlassOverrideApps.current[key] ?: LocalHomeIconsGlass.current
+    val corner = size * LocalIconCornerFraction.current
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(corner))
+            .background(Color.White.copy(alpha = 0.08f)),
         contentAlignment = Alignment.Center,
     ) {
         val bitmap = icon
@@ -215,6 +303,23 @@ private fun MiniIcon(key: String, label: String, size: Dp, iconLoader: IconLoade
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
+            if (useGlass && iconPackStyle == IconPackStyle.IOS_27) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.24f),
+                                    Color.White.copy(alpha = 0.05f),
+                                    Color.Transparent,
+                                ),
+                                start = Offset(0f, 0f),
+                                end = Offset(px * 0.85f, px * 0.85f),
+                            ),
+                        ),
+                )
+            }
         } else {
             Text(
                 text = label.trim().take(1).uppercase().ifEmpty { "•" },
@@ -265,6 +370,7 @@ fun DockShortcut(
             onClick = onClick,
             onClickWithBounds = onClickWithBounds,
             onLongClick = onLongClick,
+            isDockItem = true,
         )
     }
 }
@@ -272,23 +378,23 @@ fun DockShortcut(
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 30.dp,
+    cornerRadius: Dp = 34.dp,
     content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
     val backdrop = LocalWallpaperBackdrop.current
     val sheetTint = if (backdrop.isLightBackdrop) {
-        Color(0xFF181B22).copy(alpha = 0.42f)
+        Color(0xFF181C26).copy(alpha = 0.20f)
     } else {
-        Color(0xFF101218).copy(alpha = 0.48f)
+        Color(0xFF101420).copy(alpha = 0.20f)
     }
     LiquidGlassBox(
         modifier = modifier,
         cornerRadius = cornerRadius,
         shape = RoundedCornerShape(cornerRadius),
-        enableRefraction = true,
-        refractionStrengthPx = 9f,
-        elevation = 24.dp,
+        enableRefraction = false,
+        elevation = 20.dp,
         surfaceTint = sheetTint,
+        borderAlphaScale = 1.40f,
         contentAlignment = Alignment.TopStart,
         content = content,
     )
@@ -328,3 +434,5 @@ fun AppLabel(text: String, color: Color = Color.White.copy(alpha = 0.82f)) {
         modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
     )
 }
+
+private class IconCoordsHolder { var coords: LayoutCoordinates? = null }

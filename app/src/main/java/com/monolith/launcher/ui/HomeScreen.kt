@@ -2,7 +2,11 @@ package com.monolith.launcher.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,6 +67,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -108,6 +113,12 @@ fun HomeScreen(
     onHomeToken: Int,
     customWallpaperImage: ImageBitmap? = null,
     onDoubleTapEmptySpace: () -> Unit = {},
+    onOpenControlCenter: () -> Unit = {},
+    onOpenHomeThemes: () -> Unit = {},
+    onAddTodo: (String) -> Unit = {},
+    onToggleTodo: (String) -> Unit = {},
+    onRemoveTodo: (String) -> Unit = {},
+    onStopFocusTimer: () -> Unit = {},
 ) {
     val settings = state.settings
     val pageCount = state.pages.size.coerceAtLeast(1)
@@ -117,7 +128,16 @@ fun HomeScreen(
     )
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     val density = LocalDensity.current
+
+    var lastHapticPage by remember { mutableIntStateOf(pagerState.currentPage) }
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != lastHapticPage) {
+            lastHapticPage = pagerState.currentPage
+            TapticEngine.tick(context, settings.hapticsEnabled)
+        }
+    }
 
     LaunchedEffect(onHomeToken) {
         if (onHomeToken > 0 && pageCount > 0) {
@@ -128,9 +148,9 @@ fun HomeScreen(
     var dragState by remember { mutableStateOf<DragState?>(null) }
     var dragPointerInRoot by remember { mutableStateOf(Offset.Zero) }
     var dragAnchorInItem by remember { mutableStateOf(Offset.Zero) }
-    val slotBounds = remember { mutableMapOf<Pair<Int, Int>, Rect>() }
+    val slotCoords = remember { mutableMapOf<Pair<Int, Int>, LayoutCoordinates>() }
     LaunchedEffect(settings.gridColumns, settings.gridRows, pageCount, state.editMode) {
-        slotBounds.clear()
+        slotCoords.clear()
     }
     var lastEdgeFlipMs by remember { mutableLongStateOf(0L) }
     var edgeFlipInProgress by remember { mutableStateOf(false) }
@@ -145,12 +165,35 @@ fun HomeScreen(
         label = "editScale",
     )
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    var rippleCenter by remember { mutableStateOf(Offset.Zero) }
+    val rippleProgress = remember { Animatable(1f) }
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .then(
+                if (settings.touchRippleEnabled) {
+                    Modifier.pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            rippleCenter = down.position
+                            scope.launch {
+                                rippleProgress.snapTo(0f)
+                                rippleProgress.animateTo(1f, tween(340))
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
         val screenWidthPx = constraints.maxWidth.toFloat()
         val screenSize = IntSize(constraints.maxWidth, constraints.maxHeight)
         val baseIcon = (maxWidth * (if (settings.gridColumns == 4) 0.175f else 0.155f))
             .coerceIn(46.dp, 64.dp)
-        val iconSize = baseIcon * settings.iconScale
+        val maxCellIcon = ((maxWidth - 28.dp) / settings.gridColumns) - 4.dp
+        val iconSize = (baseIcon * settings.iconScale).coerceAtMost(maxCellIcon)
         val topInset = when {
             state.editMode -> maxHeight * 0.08f
             settings.showClockWidget -> 18.dp
@@ -158,14 +201,45 @@ fun HomeScreen(
         }
 
         Column(Modifier.fillMaxSize()) {
-            if (!state.editMode && settings.showClockWidget) {
+            if (!state.editMode && settings.showDynamicPill && state.sheet == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 4.dp),
+                        .padding(top = 8.dp, bottom = 2.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    LiquidGlassClockWidget()
+                    DynamicStatusPill(
+                        onOpenControlCenter = onOpenControlCenter,
+                        focusModeEnabled = settings.focusModeEnabled,
+                        focusTimerEndMs = state.focusTimerEndMs,
+                        onTimerExpired = onStopFocusTimer,
+                    )
+                }
+            }
+            if (!state.editMode && settings.showClockWidget) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (settings.showDynamicPill) Modifier else Modifier.statusBarsPadding())
+                        .padding(
+                            start = 18.dp,
+                            end = 18.dp,
+                            top = if (settings.showDynamicPill) 8.dp else 16.dp,
+                            bottom = 4.dp,
+                        ),
+                ) {
+                    if (settings.widgetStackEnabled) {
+                        LiquidGlassWidgetStack(
+                            todos = state.todos,
+                            clockStyle = settings.clockStyle,
+                            onAddTodo = onAddTodo,
+                            onToggleTodo = onToggleTodo,
+                            onRemoveTodo = onRemoveTodo,
+                        )
+                    } else {
+                        LiquidGlassClockWidget(clockStyle = settings.clockStyle)
+                    }
                 }
             }
             if (state.editMode) {
@@ -184,33 +258,27 @@ fun HomeScreen(
                         fontWeight = FontWeight.Medium,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color.White.copy(alpha = 0.12f))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val newIdx = onAddPage()
-                                    scope.launch { pagerState.animateScrollToPage(newIdx) }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        ) {
-                            Text("+ Page", color = Color.White, fontSize = 12.sp)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color.White)
-                                .clickable { onExitEditMode() }
-                                .padding(horizontal = 16.dp, vertical = 7.dp),
-                        ) {
-                            Text(
-                                text = "Done",
-                                color = Color.Black,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
+                        LiquidGlassPillButton(
+                            text = "+ Page",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val newIdx = onAddPage()
+                                scope.launch { pagerState.animateScrollToPage(newIdx) }
+                            },
+                            fontSize = 12.sp,
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 7.dp,
+                            cornerRadius = 18.dp,
+                        )
+                        LiquidGlassPillButton(
+                            text = "Done",
+                            onClick = onExitEditMode,
+                            emphasized = true,
+                            fontSize = 12.sp,
+                            horizontalPadding = 16.dp,
+                            verticalPadding = 7.dp,
+                            cornerRadius = 18.dp,
+                        )
                     }
                 }
             }
@@ -225,18 +293,18 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = if (state.editMode) 26.dp else 0.dp),
                     pageSpacing = if (state.editMode) 14.dp else 0.dp,
-                    beyondViewportPageCount = 1,
+                    key = { it },
+                    beyondViewportPageCount = pageCount.coerceAtMost(5),
                     userScrollEnabled = dragState == null,
                 ) { page ->
                     val pageData = state.pages.getOrNull(page)
                     val slots = pageData?.slots.orEmpty()
                     val isDefault = page == state.defaultHomePage
                     val canDelete = pageCount > 1 && (pageData?.nonEmptyCount ?: 0) == 0
-                    var pageCoordinates by remember(page) {
-                        mutableStateOf<LayoutCoordinates?>(null)
-                    }
+                    val pageCoordsHolder = remember(page) { PageCoordsHolder() }
 
                     var verticalDragTotal by remember { mutableFloatStateOf(0f) }
+                    var lastDragX by remember { mutableFloatStateOf(0f) }
 
                     Box(
                         modifier = Modifier
@@ -263,16 +331,16 @@ fun HomeScreen(
                                     Modifier
                                 },
                             )
-                            .onGloballyPositioned { pageCoordinates = it }
+                            .onGloballyPositioned { pageCoordsHolder.coords = it }
                             .pointerInput(state.editMode, page, slots, settings.doubleTapToLock) {
                                 detectTapGestures(
                                     onDoubleTap = { localPosition ->
                                         if (!state.editMode && settings.doubleTapToLock) {
-                                            val rootPosition = pageCoordinates
+                                            val rootPosition = pageCoordsHolder.coords
                                                 ?.localToRoot(localPosition) ?: localPosition
                                             val overOccupiedSlot = slots.indices.any { slot ->
                                                 slots[slot] != null &&
-                                                    slotBounds[page to slot]?.contains(rootPosition) == true
+                                                    slotCoords[page to slot]?.takeIf { it.isAttached }?.boundsInRoot()?.contains(rootPosition) == true
                                             }
                                             if (!overOccupiedSlot) {
                                                 onDoubleTapEmptySpace()
@@ -280,11 +348,11 @@ fun HomeScreen(
                                         }
                                     },
                                     onLongPress = { localPosition ->
-                                        val rootPosition = pageCoordinates
+                                        val rootPosition = pageCoordsHolder.coords
                                             ?.localToRoot(localPosition) ?: localPosition
                                         val overOccupiedSlot = slots.indices.any { slot ->
                                             slots[slot] != null &&
-                                                slotBounds[page to slot]?.contains(rootPosition) == true
+                                                slotCoords[page to slot]?.takeIf { it.isAttached }?.boundsInRoot()?.contains(rootPosition) == true
                                         }
                                         if (!state.editMode && !overOccupiedSlot) {
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -300,7 +368,7 @@ fun HomeScreen(
                             ) {
                                 if (state.editMode) return@pointerInput
                                 detectVerticalDragGestures(
-                                    onDragStart = { verticalDragTotal = 0f },
+                                    onDragStart = { offset -> verticalDragTotal = 0f; lastDragX = offset.x },
                                     onVerticalDrag = { change, dragAmount ->
                                         if (dragState != null) return@detectVerticalDragGestures
                                         change.consume()
@@ -316,8 +384,12 @@ fun HomeScreen(
                                         }
                                         if (settings.drawerEnabled && verticalDragTotal < 0f) {
                                             onDrawerDragEnd(verticalDragTotal)
-                                        } else if (settings.swipeDownSearch && verticalDragTotal > 110f) {
-                                            onSwipeDownSearch()
+                                        } else if (verticalDragTotal > 110f) {
+                                            if (lastDragX > screenWidthPx * 0.58f) {
+                                                onOpenControlCenter()
+                                            } else if (settings.swipeDownSearch) {
+                                                onSwipeDownSearch()
+                                            }
                                         }
                                         verticalDragTotal = 0f
                                     },
@@ -337,25 +409,18 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (isDefault) Color.White else Color.White.copy(alpha = 0.12f),
-                                        )
-                                        .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSetDefaultPage(page)
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                ) {
-                                    Text(
-                                        text = if (isDefault) "★ Home" else "Set Home",
-                                        color = if (isDefault) Color.Black else Color.White.copy(alpha = 0.85f),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                }
+                                LiquidGlassPillButton(
+                                    text = if (isDefault) "★ Home" else "Set Home",
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetDefaultPage(page)
+                                    },
+                                    emphasized = isDefault,
+                                    fontSize = 11.sp,
+                                    horizontalPadding = 11.dp,
+                                    verticalPadding = 5.dp,
+                                    cornerRadius = 14.dp,
+                                )
                                 if (canDelete) {
                                     Box(
                                         modifier = Modifier
@@ -403,7 +468,12 @@ fun HomeScreen(
                                 ) {
                                     for (c in 0 until cols) {
                                         val slotIndex = r * cols + c
-                                        val item = slots.getOrNull(slotIndex)
+                                        val rawItem = slots.getOrNull(slotIndex)
+                                        val item = if (settings.focusModeEnabled && rawItem is HomeItem.App && isDistractingApp(rawItem.key, state.apps[rawItem.key]?.label.orEmpty())) {
+                                            null
+                                        } else {
+                                            rawItem
+                                        }
                                         val isBeingDragged = dragState?.fromPage == page &&
                                             dragState?.fromSlot == slotIndex
                                         val isHovered = hoveredSlot == (page to slotIndex) &&
@@ -414,7 +484,7 @@ fun HomeScreen(
                                                 .weight(1f)
                                                 .onGloballyPositioned { coords ->
                                                     if (coords.isAttached) {
-                                                        slotBounds[page to slotIndex] = coords.boundsInRoot()
+                                                        slotCoords[page to slotIndex] = coords
                                                     }
                                                 },
                                             contentAlignment = Alignment.TopCenter,
@@ -466,21 +536,32 @@ fun HomeScreen(
                                                         }
                                                         .pointerInput(page, slotIndex, item, state.editMode) {
                                                             val slopPx = 14.dp.toPx()
-                                                            val dragThresholdPx = 14.dp.toPx()
+                                                            val dragThresholdPx = 10.dp.toPx()
                                                             awaitEachGesture {
-                                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                                val down = awaitFirstDown(
+                                                                    requireUnconsumed = false,
+                                                                    pass = PointerEventPass.Initial,
+                                                                )
                                                                 val downPos = down.position
                                                                 var cancelledBeforeLongPress = false
 
-                                                                withTimeoutOrNull(300L) {
+                                                                withTimeoutOrNull(260L) {
                                                                     while (true) {
-                                                                        val event = awaitPointerEvent()
+                                                                        val event = awaitPointerEvent(PointerEventPass.Initial)
                                                                         val change = event.changes.firstOrNull { it.id == down.id }
                                                                         if (change == null || !change.pressed) {
                                                                             cancelledBeforeLongPress = true
                                                                             break
                                                                         }
-                                                                        if ((change.position - downPos).getDistance() > slopPx) {
+                                                                        val moveDelta = change.position - downPos
+                                                                        if (moveDelta.getDistance() > slopPx) {
+                                                                            if (!state.editMode && item is HomeItem.Folder && moveDelta.y < -slopPx * 1.2f && kotlin.math.abs(moveDelta.y) > kotlin.math.abs(moveDelta.x)) {
+                                                                                item.items.firstOrNull()?.let { firstKey ->
+                                                                                    change.consume()
+                                                                                    TapticEngine.click(context, settings.hapticsEnabled)
+                                                                                    onOpenApp(firstKey, null)
+                                                                                }
+                                                                            }
                                                                             cancelledBeforeLongPress = true
                                                                             break
                                                                         }
@@ -492,9 +573,10 @@ fun HomeScreen(
                                                                 dragMoved = false
                                                                 val attachedCoords = itemCoordinates?.takeIf { it.isAttached }
                                                                 val startRoot = attachedCoords?.localToRoot(downPos) ?: Offset.Zero
+                                                                val itemTopLeft = attachedCoords?.boundsInRoot()?.topLeft ?: Offset.Zero
                                                                 dragStartRoot = startRoot
                                                                 dragPointerInRoot = startRoot
-                                                                dragAnchorInItem = downPos
+                                                                dragAnchorInItem = startRoot - itemTopLeft
                                                                 val activeDragItem = DragState(
                                                                     item = item,
                                                                     fromPage = page,
@@ -522,19 +604,23 @@ fun HomeScreen(
                                                                     dragPointerInRoot = nextPos
 
                                                                     val currentPage = pagerState.currentPage
-                                                                    val pageEntries = slotBounds.entries.filter { (key, rect) ->
-                                                                        key.first == currentPage &&
-                                                                            rect.right > 0f &&
-                                                                            rect.left < screenWidthPx
+                                                                    val pageEntries = slotCoords.entries.mapNotNull { (key, coords) ->
+                                                                        if (key.first != currentPage || !coords.isAttached) return@mapNotNull null
+                                                                        val rect = coords.boundsInRoot()
+                                                                        if (rect.width > 0f && rect.right > 0f && rect.left < screenWidthPx) {
+                                                                            key to rect
+                                                                        } else {
+                                                                            null
+                                                                        }
                                                                     }
                                                                     val exactHit = pageEntries.firstOrNull { (_, rect) ->
-                                                                        rect.contains(nextPos)
-                                                                    }?.key
+                                                                        rect.inflate(10f).contains(nextPos)
+                                                                    }?.first
                                                                     val hit = exactHit ?: pageEntries
                                                                         .minByOrNull { (_, rect) -> (rect.center - nextPos).getDistance() }
                                                                         ?.takeIf { (_, rect) ->
-                                                                            (rect.center - nextPos).getDistance() < rect.width * 1.25f
-                                                                        }?.key
+                                                                            (rect.center - nextPos).getDistance() < rect.width * 1.35f
+                                                                        }?.first
                                                                     if (hoveredSlot != hit) hoveredSlot = hit
 
                                                                     val now = System.currentTimeMillis()
@@ -650,7 +736,7 @@ fun HomeScreen(
         ) {
             PageDots(
                 count = pageCount,
-                current = pagerState.currentPage,
+                currentProvider = { pagerState.currentPage },
                 defaultPage = state.defaultHomePage,
             )
             if (!state.editMode && settings.showSearchPill) {
@@ -725,15 +811,34 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        EditBarAction(label = "Themes", onClick = onOpenHomeThemes)
                         EditBarAction(label = "Wallpaper", onClick = onOpenWallpaper)
                         EditBarAction(
-                            label = "New Folder",
+                            label = "Folder",
                             onClick = { onOpenFolderCreator(pagerState.currentPage) },
                         )
-                        EditBarAction(label = "Grid & Dock", onClick = onOpenGridSettings)
+                        EditBarAction(label = "Grid", onClick = onOpenGridSettings)
                         EditBarAction(label = "Settings", onClick = onOpenSettings)
                     }
                 }
+            }
+        }
+
+        if (settings.touchRippleEnabled) {
+            Canvas(Modifier.fillMaxSize()) {
+                val pVal = rippleProgress.value
+                if (pVal >= 0.99f) return@Canvas
+                val radius = 36.dp.toPx() + 96.dp.toPx() * pVal
+                val alpha = (1f - pVal) * 0.24f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = alpha), Color.Transparent),
+                        center = rippleCenter,
+                        radius = radius,
+                    ),
+                    center = rippleCenter,
+                    radius = radius,
+                )
             }
         }
 
@@ -781,25 +886,19 @@ fun HomeScreen(
 
 @Composable
 private fun EditBarAction(label: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.07f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = Color.White.copy(alpha = 0.92f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-        )
-    }
+    LiquidGlassPillButton(
+        text = label,
+        onClick = onClick,
+        fontSize = 12.sp,
+        horizontalPadding = 12.dp,
+        verticalPadding = 9.dp,
+        cornerRadius = 16.dp,
+    )
 }
 
 @Composable
-private fun PageDots(count: Int, current: Int, defaultPage: Int) {
+private fun PageDots(count: Int, currentProvider: () -> Int, defaultPage: Int) {
+    val current = currentProvider()
     Row(
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -826,4 +925,17 @@ private fun PageDots(count: Int, current: Int, defaultPage: Int) {
             )
         }
     }
+}
+
+private class PageCoordsHolder { var coords: LayoutCoordinates? = null }
+
+private fun isDistractingApp(key: String, label: String): Boolean {
+    val k = key.lowercase()
+    val l = label.lowercase()
+    val tokens = listOf(
+        "instagram", "facebook", "katana", "tiktok", "musically", "snapchat",
+        "twitter", "reddit", "youtube", "netflix", "discord", "twitch",
+        "pubg", "freefire", "roblox", "supercell", "clash", "threads",
+    )
+    return tokens.any { k.contains(it) || l.contains(it) }
 }

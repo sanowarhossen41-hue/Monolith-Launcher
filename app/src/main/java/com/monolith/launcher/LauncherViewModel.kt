@@ -18,6 +18,7 @@ import com.monolith.launcher.data.LayoutStore
 import com.monolith.launcher.data.MAX_DOCK_SLOTS
 import com.monolith.launcher.data.normalizeAppPlacements
 import com.monolith.launcher.data.Sheet
+import com.monolith.launcher.data.TodoItem
 import com.monolith.launcher.data.UiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +43,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun icon(key: String, sizePx: Int, monochrome: Boolean = false): ImageBitmap? = repository.icon(key, sizePx, monochrome)
+
+    fun cachedIcon(key: String, sizePx: Int, monochrome: Boolean = false): ImageBitmap? = repository.cachedIcon(key, sizePx, monochrome)
 
     /** Re-reads installed apps and reconciles the stored layout with them. */
     fun refresh() {
@@ -91,6 +94,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             defaultPage = defaultPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
 
+            val todos = store.readTodos()
             val customIcons = (stored?.customIcons.orEmpty())
                 .filter { (k, v) -> byKey.containsKey(k) && java.io.File(v).isFile }
             repository.setCustomIconPaths(customIcons)
@@ -104,6 +108,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     defaultHomePage = defaultPage,
                     settings = settings,
                     customIcons = customIcons,
+                    todos = todos,
                     ready = true,
                 )
             }
@@ -146,6 +151,41 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         deleteStoredCustomIcon(getApplication(), oldPath)
     }
 
+    fun addTodo(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val updated = (_state.value.todos + TodoItem(id = UUID.randomUUID().toString(), text = clean)).takeLast(8)
+        store.writeTodos(updated)
+        _state.update { it.copy(todos = updated) }
+    }
+
+    fun toggleTodo(id: String) {
+        val updated = _state.value.todos.map { if (it.id == id) it.copy(done = !it.done) else it }
+        store.writeTodos(updated)
+        _state.update { it.copy(todos = updated) }
+    }
+
+    fun removeTodo(id: String) {
+        val updated = _state.value.todos.filterNot { it.id == id }
+        store.writeTodos(updated)
+        _state.update { it.copy(todos = updated) }
+    }
+
+    fun startFocusTimer(minutes: Int = 25) {
+        val endMs = System.currentTimeMillis() + minutes * 60_000L
+        _state.update { it.copy(focusTimerEndMs = endMs) }
+    }
+
+    fun stopFocusTimer() {
+        _state.update { it.copy(focusTimerEndMs = null) }
+    }
+
+    fun toggleFocusMode() {
+        val next = _state.value.settings.copy(focusModeEnabled = !_state.value.settings.focusModeEnabled)
+        persist(settings = next)
+        _state.update { it.copy(settings = next) }
+    }
+
     fun closeSheet() {
         _state.update { it.copy(sheet = null) }
     }
@@ -182,6 +222,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openSettings() {
         _state.update { it.copy(sheet = Sheet.Settings, drawerOpen = false) }
+    }
+
+    fun openControlCenter() {
+        _state.update { it.copy(sheet = Sheet.ControlCenter, editMode = false, drawerOpen = false) }
+    }
+
+    fun openHomeThemes() {
+        _state.update { it.copy(sheet = Sheet.HomeThemes, editMode = false, drawerOpen = false) }
     }
 
     fun openWallpaperPicker() {
@@ -617,8 +665,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val current = _state.value
         val newSettings = transform(current.settings)
         var pages = current.pages
-        if (newSettings.pageCapacity != current.settings.pageCapacity) {
-            pages = reflowPages(pages, newSettings.pageCapacity)
+        if (newSettings.gridColumns != current.settings.gridColumns ||
+            newSettings.gridRows != current.settings.gridRows
+        ) {
+            pages = resizePages(
+                pages = pages,
+                oldCols = current.settings.gridColumns,
+                oldRows = current.settings.gridRows,
+                newCols = newSettings.gridColumns,
+                newRows = newSettings.gridRows,
+            )
         }
         if (!newSettings.drawerEnabled && current.settings.drawerEnabled) {
             pages = populateMissingAppsOnHome(pages, current.installed, current.dock, newSettings.pageCapacity)
@@ -660,22 +716,47 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    private fun reflowPages(pages: List<HomePage>, newCapacity: Int): List<HomePage> {
+    private fun resizePages(
+        pages: List<HomePage>,
+        oldCols: Int,
+        oldRows: Int,
+        newCols: Int,
+        newRows: Int,
+    ): List<HomePage> {
+        val newCapacity = newCols * newRows
         val result = mutableListOf<HomePage>()
         pages.forEach { page ->
-            val items = page.slots
-            if (items.size <= newCapacity) {
-                val padded = MutableList<HomeItem?>(newCapacity) { idx -> items.getOrNull(idx) }
-                result += HomePage(padded)
-            } else {
-                val nonNull = items.filterNotNull()
-                if (nonNull.isEmpty()) {
-                    result += HomePage(List(newCapacity) { null })
-                } else {
-                    nonNull.chunked(newCapacity).forEach { chunk ->
-                        val padded = MutableList<HomeItem?>(newCapacity) { idx -> chunk.getOrNull(idx) }
-                        result += HomePage(padded)
+            val resized = MutableList<HomeItem?>(newCapacity) { null }
+            val overflow = mutableListOf<HomeItem>()
+            for (r in 0 until oldRows) {
+                for (c in 0 until oldCols) {
+                    val item = page.slots.getOrNull(r * oldCols + c) ?: continue
+                    if (r < newRows && c < newCols) {
+                        resized[r * newCols + c] = item
+                    } else {
+                        overflow += item
                     }
+                }
+            }
+            // Any extra items beyond oldCols*oldRows (defensive)
+            val oldCap = oldCols * oldRows
+            for (idx in oldCap until page.slots.size) {
+                page.slots[idx]?.let { overflow += it }
+            }
+            val extraPages = mutableListOf<HomeItem>()
+            overflow.forEach { item ->
+                val free = resized.indexOfFirst { it == null }
+                if (free >= 0) {
+                    resized[free] = item
+                } else {
+                    extraPages += item
+                }
+            }
+            result += HomePage(resized)
+            if (extraPages.isNotEmpty()) {
+                extraPages.chunked(newCapacity).forEach { chunk ->
+                    val padded = MutableList<HomeItem?>(newCapacity) { idx -> chunk.getOrNull(idx) }
+                    result += HomePage(padded)
                 }
             }
         }

@@ -3,11 +3,28 @@ package com.monolith.launcher.ui
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
@@ -36,18 +53,23 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
+import com.monolith.launcher.data.GlassThemeStyle
+import com.monolith.launcher.data.IconPackStyle
 import com.monolith.launcher.data.WallpaperStyle
 import kotlin.math.roundToInt
 
 /**
  * Shared backdrop state provided at the root of [com.monolith.launcher.LauncherApp]
- * so every Liquid Glass tile, dock, folder, widget, and sheet samples the exact
- * screen-aligned blurred wallpaper behind it at 60/120fps.
+ * so every Liquid Glass tile, dock, folder, widget, button, card, and sheet samples
+ * the exact screen-aligned blurred wallpaper behind it at 60/120fps.
  */
 @Immutable
 data class WallpaperBackdropState(
@@ -65,8 +87,28 @@ val LocalLiquidMonochrome = compositionLocalOf { false }
 
 val LocalCustomIcons = compositionLocalOf<Map<String, String>> { emptyMap() }
 
+val LocalGlassTheme = compositionLocalOf { GlassThemeStyle.CLEAR }
+
+val LocalIconCornerFraction = compositionLocalOf { 0.26f }
+
+val LocalIconPackStyle = compositionLocalOf { IconPackStyle.LIQUID_GLASS }
+
+val LocalHapticsEnabled = compositionLocalOf { true }
+
+val LocalDockGlassEnabled = compositionLocalOf { true }
+
+val LocalDockIconsGlass = compositionLocalOf { true }
+
+val LocalHomeIconsGlass = compositionLocalOf { true }
+
+val LocalWidgetsGlassEnabled = compositionLocalOf { true }
+
+val LocalGlassOverrideApps = compositionLocalOf<Map<String, Boolean>> { emptyMap() }
+
+val LocalCachedIconLoader = compositionLocalOf<IconLoader> { { _, _, _ -> null } }
+
 /**
- * Subtle iOS 26 Liquid Glass bezel refraction shader (AGSL, API 33+).
+ * iOS 26 Liquid Glass bezel refraction shader (AGSL, API 33+).
  * Gently refracts the backdrop near the rounded perimeter while keeping
  * interior content crisp and undistorted.
  */
@@ -87,7 +129,7 @@ private const val LIQUID_GLASS_AGSL = """
         float r = min(cornerRadius, min(halfSize.x, halfSize.y));
         float dist = sdRoundRect(p, halfSize, r);
 
-        float bezelWidth = max(10.0, min(halfSize.x, halfSize.y) * 0.28);
+        float bezelWidth = max(12.0, min(halfSize.x, halfSize.y) * 0.30);
         float edgeFactor = clamp(1.0 + dist / bezelWidth, 0.0, 1.0);
         float curve = edgeFactor * edgeFactor;
 
@@ -99,7 +141,7 @@ private const val LIQUID_GLASS_AGSL = """
         );
 
         half4 col = composable.eval(refractedCoord);
-        float rimGlow = pow(edgeFactor, 3.0) * 0.07;
+        float rimGlow = pow(edgeFactor, 2.6) * 0.11;
         return half4(clamp(col.rgb + half3(rimGlow), 0.0, 1.0), col.a);
     }
 """
@@ -110,18 +152,18 @@ fun LiquidGlassBox(
     cornerRadius: Dp = 24.dp,
     shape: Shape = RoundedCornerShape(cornerRadius),
     enableRefraction: Boolean = false,
-    refractionStrengthPx: Float = 8f,
+    refractionStrengthPx: Float = 9f,
     elevation: Dp = 0.dp,
     surfaceTint: Color? = null,
     borderAlphaScale: Float = 1f,
+    skipBackdropRedraw: Boolean = false,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val backdrop = LocalWallpaperBackdrop.current
     val density = LocalDensity.current
     val cornerPx = with(density) { cornerRadius.toPx() }
-    var originInRoot by remember { mutableStateOf(Offset.Zero) }
-    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val coordsHolder = remember { GlassCoordsHolder() }
 
     val agslShader = remember(enableRefraction) {
         if (enableRefraction && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -135,19 +177,38 @@ fun LiquidGlassBox(
         }
     }
 
-    val fillColor = surfaceTint ?: if (backdrop.isLightBackdrop) {
-        Color.White.copy(alpha = 0.14f)
-    } else {
-        Color(0xFF14161A).copy(alpha = 0.18f)
+    val glassTheme = LocalGlassTheme.current
+    val fillColor = surfaceTint ?: when (glassTheme) {
+        GlassThemeStyle.CLEAR -> if (backdrop.isLightBackdrop) {
+            Color(0xFF1A1E28).copy(alpha = 0.14f)
+        } else {
+            Color(0xFF141822).copy(alpha = 0.18f)
+        }
+        GlassThemeStyle.SMOKED -> Color(0xFF0A0C12).copy(alpha = 0.36f)
+        GlassThemeStyle.FROSTED_ICE -> if (backdrop.isLightBackdrop) {
+            Color(0xFF28344A).copy(alpha = 0.20f)
+        } else {
+            Color(0xFFEAF3FF).copy(alpha = 0.16f)
+        }
+        GlassThemeStyle.AURORA -> Color(0xFF1E3250).copy(alpha = 0.28f)
+        GlassThemeStyle.AMOLED_BLACK -> Color(0xFF000000).copy(alpha = 0.84f)
+        GlassThemeStyle.CYBER_NEON -> Color(0xFF0A1424).copy(alpha = 0.68f)
+        GlassThemeStyle.IOS_27 -> Color(0xFFF3ECE2).copy(alpha = 0.22f)
     }
 
     val containerModifier = modifier
-        .onGloballyPositioned { coords ->
-            if (coords.isAttached) {
-                originInRoot = coords.positionInRoot()
-                boxSize = coords.size
-            }
-        }
+        .then(
+            if (!skipBackdropRedraw) {
+                Modifier.onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        coordsHolder.originInRoot = coords.positionInRoot()
+                        coordsHolder.boxSize = coords.size
+                    }
+                }
+            } else {
+                Modifier
+            },
+        )
         .then(
             if (elevation > 0.dp) {
                 Modifier.shadow(
@@ -167,16 +228,14 @@ fun LiquidGlassBox(
         modifier = containerModifier,
         contentAlignment = contentAlignment,
     ) {
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer {
-                    if (agslShader != null &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        boxSize.width > 0 &&
-                        boxSize.height > 0
-                    ) {
-                        try {
+        if (!skipBackdropRedraw) {
+        val shaderModifier = if (agslShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Modifier.graphicsLayer {
+                val boxSize = coordsHolder.boxSize
+                if (boxSize.width > 0 && boxSize.height > 0) {
+                    try {
+                        if (coordsHolder.lastShaderSize != boxSize) {
+                            coordsHolder.lastShaderSize = boxSize
                             agslShader.setFloatUniform(
                                 "resolution",
                                 boxSize.width.toFloat(),
@@ -184,15 +243,24 @@ fun LiquidGlassBox(
                             )
                             agslShader.setFloatUniform("cornerRadius", cornerPx)
                             agslShader.setFloatUniform("refractionStrength", refractionStrengthPx)
-                            renderEffect = AndroidRenderEffect
-                                .createRuntimeShaderEffect(agslShader, "composable")
-                                .asComposeRenderEffect()
-                        } catch (_: Throwable) {
-                            renderEffect = null
                         }
+                        renderEffect = AndroidRenderEffect
+                            .createRuntimeShaderEffect(agslShader, "composable")
+                            .asComposeRenderEffect()
+                    } catch (_: Throwable) {
+                        renderEffect = null
                     }
-                },
+                }
+            }
+        } else {
+            Modifier
+        }
+        Canvas(
+            modifier = Modifier
+                .matchParentSize()
+                .then(shaderModifier),
         ) {
+            val originInRoot = coordsHolder.originInRoot
             val screen = backdrop.screenSize
             val blurred = backdrop.blurredBackdrop
             if (screen.width > 0 && screen.height > 0) {
@@ -212,6 +280,7 @@ fun LiquidGlassBox(
                 }
             }
         }
+        }
 
         Box(
             modifier = Modifier
@@ -220,8 +289,8 @@ fun LiquidGlassBox(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (backdrop.isLightBackdrop) 0.14f else 0.08f),
-                            Color.White.copy(alpha = 0.015f),
+                            Color.White.copy(alpha = if (backdrop.isLightBackdrop) 0.24f else 0.18f),
+                            Color.White.copy(alpha = 0.04f),
                             Color.Transparent,
                         ),
                     ),
@@ -239,24 +308,240 @@ fun LiquidGlassBox(
     }
 }
 
+@Composable
+fun LiquidGlassPillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+    destructive: Boolean = false,
+    fontSize: TextUnit = 12.sp,
+    horizontalPadding: Dp = 15.dp,
+    verticalPadding: Dp = 8.dp,
+    cornerRadius: Dp = 20.dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 850f),
+        label = "pillScale",
+    )
+    val tint = when {
+        emphasized -> Color.White.copy(alpha = if (pressed) 0.44f else 0.32f)
+        destructive -> Color(0xFFFF5E6B).copy(alpha = if (pressed) 0.34f else 0.22f)
+        else -> Color.White.copy(alpha = if (pressed) 0.26f else 0.14f)
+    }
+    val textColor = when {
+        emphasized -> Color.White
+        destructive -> Color(0xFFFFD0D4)
+        else -> Color.White.copy(alpha = 0.96f)
+    }
+
+    LiquidGlassBox(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        cornerRadius = cornerRadius,
+        shape = RoundedCornerShape(cornerRadius),
+        enableRefraction = false,
+        skipBackdropRedraw = true,
+        elevation = 0.dp,
+        surfaceTint = tint,
+        borderAlphaScale = if (emphasized) 1.75f else 1.25f,
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = textColor,
+            fontSize = fontSize,
+            fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        )
+    }
+}
+
+@Composable
+fun LiquidGlassChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 850f),
+        label = "chipScale",
+    )
+    val tint by animateColorAsState(
+        targetValue = when {
+            selected -> Color.White.copy(alpha = if (pressed) 0.44f else 0.32f)
+            pressed -> Color.White.copy(alpha = 0.22f)
+            else -> Color.White.copy(alpha = 0.11f)
+        },
+        label = "chipTint",
+    )
+
+    LiquidGlassBox(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        cornerRadius = 18.dp,
+        shape = RoundedCornerShape(18.dp),
+        enableRefraction = false,
+        skipBackdropRedraw = true,
+        elevation = 0.dp,
+        surfaceTint = tint,
+        borderAlphaScale = if (selected) 1.75f else 1.1f,
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.88f),
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+fun LiquidGlassToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 23.dp else 3.dp,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 620f),
+        label = "toggleThumb",
+    )
+    val thumbWidth by animateDpAsState(
+        targetValue = if (pressed) 34.dp else 30.dp,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 750f),
+        label = "toggleThumbWidth",
+    )
+    val trackTint by animateColorAsState(
+        targetValue = if (checked) {
+            Color(0xFF34C759).copy(alpha = 0.66f)
+        } else {
+            Color.White.copy(alpha = 0.15f)
+        },
+        label = "toggleTrack",
+    )
+
+    LiquidGlassBox(
+        modifier = modifier
+            .size(width = 56.dp, height = 32.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = { onCheckedChange(!checked) },
+            ),
+        cornerRadius = 16.dp,
+        shape = CircleShape,
+        enableRefraction = false,
+        skipBackdropRedraw = true,
+        surfaceTint = trackTint,
+        borderAlphaScale = if (checked) 1.45f else 1.15f,
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val effectiveOffset = if (checked && pressed) thumbOffset - 4.dp else thumbOffset
+        Box(
+            modifier = Modifier
+                .offset(x = effectiveOffset)
+                .width(thumbWidth)
+                .height(26.dp)
+                .shadow(
+                    elevation = 6.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.35f),
+                    spotColor = Color.Black.copy(alpha = 0.45f),
+                )
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White,
+                            Color(0xFFE7F0FF).copy(alpha = 0.92f),
+                        ),
+                    ),
+                ),
+        )
+    }
+}
+
+@Composable
+fun LiquidGlassGroupCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 22.dp,
+    surfaceTint: Color = Color.White.copy(alpha = 0.10f),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    LiquidGlassBox(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = cornerRadius,
+        shape = RoundedCornerShape(cornerRadius),
+        enableRefraction = false,
+        skipBackdropRedraw = true,
+        surfaceTint = surfaceTint,
+        borderAlphaScale = 1.15f,
+        contentAlignment = Alignment.TopStart,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun GlassDivider(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(0.6.dp)
+            .background(Color.White.copy(alpha = 0.16f)),
+    )
+}
+
 fun DrawScope.drawLiquidGlassSpecular(
     cornerPx: Float,
     alphaScale: Float = 1f,
 ) {
     val w = size.width
     val h = size.height
-    if (w <= 1f || h <= 1f) return
+    if (alphaScale <= 0f || w <= 1f || h <= 1f) return
 
-    val stroke = 1.dp.toPx()
+    val stroke = 1.15.dp.toPx()
     val halfStroke = stroke * 0.5f
     val clampedCorner = cornerPx.coerceAtMost(minOf(w, h) * 0.5f)
 
     drawRoundRect(
         brush = Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = (0.50f * alphaScale).coerceIn(0f, 1f)),
-                Color.White.copy(alpha = (0.18f * alphaScale).coerceIn(0f, 1f)),
-                Color.White.copy(alpha = (0.10f * alphaScale).coerceIn(0f, 1f)),
+                Color.White.copy(alpha = (0.72f * alphaScale).coerceIn(0f, 1f)),
+                Color.White.copy(alpha = (0.24f * alphaScale).coerceIn(0f, 1f)),
+                Color.White.copy(alpha = (0.36f * alphaScale).coerceIn(0f, 1f)),
             ),
             start = Offset(0f, 0f),
             end = Offset(w, h),
@@ -267,17 +552,17 @@ fun DrawScope.drawLiquidGlassSpecular(
         style = Stroke(width = stroke),
     )
 
-    val inset = stroke * 1.5f
+    val inset = stroke * 1.4f
     if (w > inset * 2f && h > inset * 2f) {
-        clipRect(left = 0f, top = 0f, right = w, bottom = h * 0.48f) {
+        clipRect(left = 0f, top = 0f, right = w, bottom = h * 0.46f) {
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = (0.20f * alphaScale).coerceIn(0f, 1f)),
+                        Color.White.copy(alpha = (0.32f * alphaScale).coerceIn(0f, 1f)),
                         Color.Transparent,
                     ),
                     startY = 0f,
-                    endY = h * 0.45f,
+                    endY = h * 0.44f,
                 ),
                 topLeft = Offset(inset, inset),
                 size = Size(w - inset * 2f, h - inset * 2f),
@@ -286,4 +571,10 @@ fun DrawScope.drawLiquidGlassSpecular(
             )
         }
     }
+}
+
+private class GlassCoordsHolder {
+    var originInRoot: Offset = Offset.Zero
+    var boxSize: IntSize = IntSize.Zero
+    var lastShaderSize: IntSize = IntSize.Zero
 }

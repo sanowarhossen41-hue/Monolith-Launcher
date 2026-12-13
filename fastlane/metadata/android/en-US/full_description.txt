@@ -1,15 +1,30 @@
-Monolith is a home-screen launcher for Android. It replaces the stock home screen with something quieter: a Liquid Glass clock widget, a frosted glass dock, and a wallpaper-aware backdrop that blurs and adapts to the light of whatever wallpaper you choose.
+Monolith is a home-screen launcher for Android. It replaces the stock home screen with something quieter: a Liquid Glass clock widget, a frosted glass dock, an iOS-style control center, and a wallpaper-aware backdrop that blurs and adapts to the light of whatever wallpaper you choose.
 
 No feeds. No ads. No account. Just your apps, your wallpaper, and a home screen that gets out of the way.
 
 Features:
-- Liquid Glass clock widget
-- Glass dock for your favourite apps
-- Wallpaper-aware blur that adapts to brightness
-- Wallpaper picker
+- Multiple home pages with a sparse grid — leave empty spaces anywhere
+- Folders: create, rename, add and move apps, ungroup
+- Customizable grid and dock: columns, rows, dock slots, icon size, app labels on/off
+- App drawer with search, swipe-down quick search, floating search pill
+- 7 glass themes: Clear Glass, Smoked Dark, Frosted Ice, Aurora Tint, AMOLED Black, Cyber Obsidian, iOS 27 Glass
+- Glass toggles for dock bar, dock icons, home icons and widgets, with per-app override
+- 7 icon styles: Liquid Glass, Liquid Mono, Dark/Black, Nothing OS, Pixel Tonal, Classic OS, iOS 27 Glass
+- 4 icon shapes: Squircle, Rounded, Circle, Soft Box
+- Custom icon for any app
+- Home Design Studio one-tap presets, Auto Day/Night Shift
+- 5 built-in wallpaper styles, custom wallpaper, system wallpaper sync, adjustable blur and dim
+- 3D spatial parallax
+- Liquid Glass clock widget in Classic, Editorial and Minimal styles
+- 4-card widget stack: clock, Quick To-Do, Media controls, Device Hub
+- Dynamic Status Pill with battery and control center shortcut
+- iOS-style control center in Classic Grid, Compact Pill and Minimal Focus layouts
+- 18 customizable controls: flashlight, rotation lock, Do Not Disturb, sound mode, low power, auto-lock, camera, calculator, timer, alarm, screenshot, lock screen, hotspot, screen cast, location, VPN, display, settings
+- Connectivity panel: Wi-Fi, Bluetooth, cellular data, airplane mode, hotspot, location, VPN, screen cast
+- Brightness and volume sliders, media controls, Focus mode with timer
+- Control Center over apps via edge swipe, no root
 - Double-tap empty space to lock the screen
-- Swipe up for the app drawer, with Material 3 Expressive search
-- Custom app icons — put any icon you want on any app
+- Micro-haptics and touch light ripple
 - Uninstall apps right from the launcher
 
 Monolith does not request internet access at all. There is no analytics, no ads, and no account to sign into.

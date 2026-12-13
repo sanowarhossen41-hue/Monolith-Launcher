@@ -1,5 +1,7 @@
 package com.monolith.launcher.data
 
+import com.monolith.launcher.ui.CcControl
+
 /** A launchable activity discovered through [android.content.pm.LauncherApps]. */
 data class AppEntry(
     val key: String,
@@ -31,6 +33,46 @@ enum class WallpaperStyle(val title: String) {
     OBSIDIAN("Obsidian"),
     MIDNIGHT("Midnight"),
     OLED_BLACK("Pure Black"),
+    IOS_27_TITANIUM("iOS 27"),
+}
+
+enum class GlassThemeStyle(val title: String) {
+    CLEAR("Clear Glass"),
+    SMOKED("Smoked Dark"),
+    FROSTED_ICE("Frosted Ice"),
+    AURORA("Aurora Tint"),
+    AMOLED_BLACK("AMOLED Black"),
+    CYBER_NEON("Cyber Obsidian"),
+    IOS_27("iOS 27 Glass"),
+}
+
+enum class IconPackStyle(val title: String, val subtitle: String) {
+    LIQUID_GLASS("Liquid Glass", "iOS 26 translucent glass icons"),
+    LIQUID_MONOCHROME("Liquid Mono", "Frosted white glyphs on glass"),
+    DARK_BLACK("Dark / Black", "OLED pitch-black icon surfaces"),
+    NOTHING_OS("Nothing OS", "High-contrast dot-minimal mono"),
+    PIXEL_TONAL("Pixel Tonal", "Soft Material You pastel glass"),
+    CLASSIC_COLOR("Classic OS", "Vibrant full-bleed original icons"),
+    IOS_27("iOS 27 Glass", "3D Liquid Glass squircle icons"),
+}
+
+enum class IconShapeStyle(val title: String, val cornerFraction: Float) {
+    SQUIRCLE("Squircle", 0.26f),
+    ROUNDED("Rounded", 0.35f),
+    CIRCLE("Circle", 0.50f),
+    SOFT_BOX("Soft Box", 0.16f),
+}
+
+enum class ClockStyle(val title: String) {
+    CLASSIC("Classic"),
+    EDITORIAL("Editorial"),
+    MINIMAL("Minimal"),
+}
+
+enum class ControlCenterStyle(val title: String) {
+    CLASSIC("Classic Grid"),
+    COMPACT("Compact Pill"),
+    FOCUS("Minimal Focus"),
 }
 
 data class LauncherSettings(
@@ -47,6 +89,32 @@ data class LauncherSettings(
     val showClockWidget: Boolean = true,
     val showSearchPill: Boolean = true,
     val doubleTapToLock: Boolean = true,
+    val blurWallpaper: Boolean = false,
+    val wallpaperBlurLevel: Float = 1.0f,
+    val wallpaperDim: Float = 0f,
+    val glassTheme: GlassThemeStyle = GlassThemeStyle.CLEAR,
+    val iconShape: IconShapeStyle = IconShapeStyle.SQUIRCLE,
+    val controlCenterStyle: ControlCenterStyle = ControlCenterStyle.CLASSIC,
+    val showDynamicPill: Boolean = true,
+    val iconPackStyle: IconPackStyle = IconPackStyle.LIQUID_GLASS,
+    val widgetStackEnabled: Boolean = true,
+    val autoDayNightTheme: Boolean = false,
+    val spatialParallax: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val focusModeEnabled: Boolean = false,
+    val touchRippleEnabled: Boolean = true,
+    val clockStyle: ClockStyle = ClockStyle.CLASSIC,
+    val ccShowSliders: Boolean = true,
+    val ccShowMedia: Boolean = true,
+    val ccShowFocus: Boolean = true,
+    val syncSystemWallpaper: Boolean = true,
+    val globalControlCenterEdge: Boolean = false,
+    val ccControls: List<String> = CcControl.DEFAULT_NAMES,
+    val dockGlassEnabled: Boolean = true,
+    val dockIconsGlass: Boolean = true,
+    val homeIconsGlass: Boolean = true,
+    val widgetsGlassEnabled: Boolean = true,
+    val glassOverrideApps: Map<String, Boolean> = emptyMap(),
 ) {
     val pageCapacity: Int get() = gridColumns * gridRows
 }
@@ -73,7 +141,15 @@ sealed interface Sheet {
     data object WallpaperPicker : Sheet
     data object GridSettings : Sheet
     data object QuickSearch : Sheet
+    data object ControlCenter : Sheet
+    data object HomeThemes : Sheet
 }
+
+data class TodoItem(
+    val id: String,
+    val text: String,
+    val done: Boolean = false,
+)
 
 data class UiState(
     val apps: Map<String, AppEntry> = emptyMap(),
@@ -88,6 +164,8 @@ data class UiState(
     val query: String = "",
     val sheet: Sheet? = null,
     val homeToken: Int = 0,
+    val todos: List<TodoItem> = emptyList(),
+    val focusTimerEndMs: Long? = null,
 ) {
     val installed: List<AppEntry> get() = apps.values.sortedBy { it.label.lowercase() }
 
