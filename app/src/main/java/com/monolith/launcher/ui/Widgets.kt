@@ -20,12 +20,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -340,9 +343,8 @@ private fun QuickTodoGlassWidget(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -360,7 +362,7 @@ private fun QuickTodoGlassWidget(
                 ) {
                     if (!isEditing) {
                         Text(
-                            text = "Tap to add quick task…",
+                            text = if (todos.isEmpty()) "Tap to add quick task…" else "Tap to add quick task… (${todos.size}/8)",
                             color = Color.White.copy(alpha = 0.52f),
                             fontSize = 12.sp,
                         )
@@ -419,41 +421,54 @@ private fun QuickTodoGlassWidget(
                     fontSize = 11.sp,
                 )
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    todos.takeLast(2).forEach { item ->
+                    todos.chunked(2).forEach { chunk ->
                         Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = if (item.done) 0.06f else 0.14f))
-                                .clickable {
-                                    if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleTodo(item.id)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
-                                text = (if (item.done) "✓ " else "○ ") + item.text,
-                                color = Color.White.copy(alpha = if (item.done) 0.45f else 0.92f),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "✕",
-                                color = Color.White.copy(alpha = 0.45f),
-                                fontSize = 10.sp,
-                                modifier = Modifier
-                                    .padding(start = 4.dp)
-                                    .clickable { onRemoveTodo(item.id) },
-                            )
+                            chunk.forEach { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White.copy(alpha = if (item.done) 0.06f else 0.14f))
+                                        .clickable {
+                                            if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggleTodo(item.id)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = (if (item.done) "✓ " else "○ ") + item.text,
+                                        color = Color.White.copy(alpha = if (item.done) 0.45f else 0.92f),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "✕",
+                                        color = Color.White.copy(alpha = 0.45f),
+                                        fontSize = 10.sp,
+                                        modifier = Modifier
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            .clickable { onRemoveTodo(item.id) },
+                                    )
+                                }
+                            }
+                            if (chunk.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }

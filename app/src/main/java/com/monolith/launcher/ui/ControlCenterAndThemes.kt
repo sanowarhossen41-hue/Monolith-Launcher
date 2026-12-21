@@ -1,5 +1,6 @@
 package com.monolith.launcher.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -10,6 +11,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -325,6 +328,23 @@ fun ControlCenterSheet(
 
     fun openSystemIntent(action: String) = openIntent(Intent(action))
 
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        controls.refresh()
+        if (!granted) openSystemIntent(Settings.ACTION_BLUETOOTH_SETTINGS)
+    }
+
+    fun onBluetoothClick() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !controls.bluetoothPermissionGranted
+        ) {
+            bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            openSystemIntent(Settings.ACTION_BLUETOOTH_SETTINGS)
+        }
+    }
+
     fun dispatchMediaKey(keyCode: Int) {
         TapticEngine.click(context, hapticsEnabled)
         val am = audioManager ?: return
@@ -554,7 +574,7 @@ fun ControlCenterSheet(
                                                     on = controls.bluetoothOn,
                                                     accent = CcColors.AccentBlue,
                                                     size = bubbleSize,
-                                                ) { openSystemIntent(Settings.ACTION_BLUETOOTH_SETTINGS) }
+                                                ) { onBluetoothClick() }
                                             }
                                         }
                                     }
@@ -1084,12 +1104,16 @@ fun ControlCenterSheet(
                                 CcConnectivityTile(
                                     icon = Icons.Rounded.Bluetooth,
                                     title = "Bluetooth",
-                                    state = if (controls.bluetoothOn) "On" else "Off",
+                                    state = when {
+                                        !controls.bluetoothPermissionGranted -> "Allow access"
+                                        controls.bluetoothOn -> "On"
+                                        else -> "Off"
+                                    },
                                     active = controls.bluetoothOn,
                                     accent = CcColors.AccentBlue,
                                     tileBg = tileBg,
                                     modifier = Modifier.weight(1f),
-                                ) { openSystemIntent(Settings.ACTION_BLUETOOTH_SETTINGS) }
+                                ) { onBluetoothClick() }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1255,8 +1279,20 @@ fun ControlCenterSheet(
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) openSystemIntent(Settings.Panel.ACTION_WIFI)
                             else openSystemIntent(Settings.ACTION_WIFI_SETTINGS)
                         }
-                        CcConnectivityTile(Icons.Rounded.Bluetooth, "Bluetooth", if (controls.bluetoothOn) "On" else "Off", controls.bluetoothOn, CcColors.AccentBlue, Color.White.copy(alpha = 0.10f), Modifier.weight(1f)) {
-                            openSystemIntent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                        CcConnectivityTile(
+                            Icons.Rounded.Bluetooth,
+                            "Bluetooth",
+                            when {
+                                !controls.bluetoothPermissionGranted -> "Allow access"
+                                controls.bluetoothOn -> "On"
+                                else -> "Off"
+                            },
+                            controls.bluetoothOn,
+                            CcColors.AccentBlue,
+                            Color.White.copy(alpha = 0.10f),
+                            Modifier.weight(1f),
+                        ) {
+                            onBluetoothClick()
                         }
                     }
                 }

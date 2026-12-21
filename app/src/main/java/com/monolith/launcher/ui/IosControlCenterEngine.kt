@@ -1,9 +1,11 @@
 package com.monolith.launcher.ui
 
+import android.Manifest
 import android.app.NotificationManager
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.ContentObserver
 import android.hardware.camera2.CameraCharacteristics
@@ -389,6 +391,7 @@ class FetchedDeviceControls(private val context: Context) {
     var cellularOn by mutableStateOf(false); private set
     var airplaneOn by mutableStateOf(false); private set
     var bluetoothOn by mutableStateOf(false); private set
+    var bluetoothPermissionGranted by mutableStateOf(true); private set
     var rotationLocked by mutableStateOf(false); private set
     var dndOn by mutableStateOf(false); private set
     var powerSaveOn by mutableStateOf(false); private set
@@ -459,15 +462,25 @@ class FetchedDeviceControls(private val context: Context) {
         airplaneOn = runCatching {
             Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
         }.getOrDefault(false)
-        bluetoothOn = runCatching {
-            context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
-        }.getOrDefault(false)
+        bluetoothPermissionGranted = hasBluetoothConnectPermission()
+        bluetoothOn = if (bluetoothPermissionGranted) {
+            runCatching {
+                context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
         val caps = runCatching {
             connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
         }.getOrNull()
         wifiOn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         cellularOn = !airplaneOn && caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
     }
+
+    private fun hasBluetoothConnectPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
 
     fun holdBrightness(down: Boolean) {
         holdingBrightness = down
