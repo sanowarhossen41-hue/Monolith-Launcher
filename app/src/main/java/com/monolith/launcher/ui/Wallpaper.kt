@@ -724,6 +724,21 @@ fun rememberWallpaperImage(path: String?): ImageBitmap? {
     return image
 }
 
+private fun decodeSampledWallpaperBitmap(context: Context, source: Uri): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(source)?.use {
+        BitmapFactory.decodeStream(it, null, bounds)
+    }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (max(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_WALLPAPER_DIMENSION) {
+        sample *= 2
+    }
+    return context.contentResolver.openInputStream(source)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+}
+
 fun saveWallpaperImage(context: Context, source: Uri): String? {
     val directory = File(context.filesDir, "wallpapers")
     if (!directory.exists() && !directory.mkdirs()) return null
@@ -747,21 +762,11 @@ fun saveWallpaperImage(context: Context, source: Uri): String? {
                 }
             }
         } else {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(source)?.use {
-                BitmapFactory.decodeStream(it, null, bounds)
-            }
-            var sample = 1
-            while (max(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_WALLPAPER_DIMENSION) {
-                sample *= 2
-            }
-            context.contentResolver.openInputStream(source)?.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-            }
+            decodeSampledWallpaperBitmap(context, source)
         }
     } catch (_: Throwable) {
         try {
-            context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it) }
+            decodeSampledWallpaperBitmap(context, source)
         } catch (_: Throwable) {
             null
         }

@@ -656,6 +656,21 @@ class AppRepository(context: Context) {
 
 private const val MAX_CUSTOM_ICON_DIMENSION = 512
 
+private fun decodeSampledIconBitmap(context: Context, source: Uri): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(source)?.use {
+        BitmapFactory.decodeStream(it, null, bounds)
+    }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (max(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_CUSTOM_ICON_DIMENSION) {
+        sample *= 2
+    }
+    return context.contentResolver.openInputStream(source)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+}
+
 fun saveCustomIconImage(context: Context, source: Uri): String? {
     val directory = File(context.filesDir, "custom_icons")
     if (!directory.exists() && !directory.mkdirs()) return null
@@ -679,21 +694,11 @@ fun saveCustomIconImage(context: Context, source: Uri): String? {
                 }
             }
         } else {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(source)?.use {
-                BitmapFactory.decodeStream(it, null, bounds)
-            }
-            var sample = 1
-            while (max(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_CUSTOM_ICON_DIMENSION) {
-                sample *= 2
-            }
-            context.contentResolver.openInputStream(source)?.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-            }
+            decodeSampledIconBitmap(context, source)
         }
     } catch (_: Throwable) {
         try {
-            context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it) }
+            decodeSampledIconBitmap(context, source)
         } catch (_: Throwable) {
             null
         }
