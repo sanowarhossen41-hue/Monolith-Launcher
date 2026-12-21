@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-3.1-1d3a40" alt="Version 3.1">
+  <img src="https://img.shields.io/badge/version-3.2-1d3a40" alt="Version 3.2">
   <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Kotlin-2.x-7f52ff" alt="Kotlin">
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203%20Expressive-4285f4" alt="Jetpack Compose">
@@ -88,7 +88,7 @@ Monolith **does not request internet access at all**. There is no analytics, no 
 
 Get the latest APK from the [**Releases**](https://github.com/sanowarhossen41-hue/Monolith-Launcher/releases) page.
 
-1. Download `Monolith-Launcher-v3.1-GridFix-GlassCustom.apk`.
+1. Download `Monolith-Launcher-v3.2.apk`.
 2. Open it and allow installation from unknown sources when asked.
 3. Press Home, then choose **Monolith** as your default home app.
 
